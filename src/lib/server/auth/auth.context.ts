@@ -1,4 +1,5 @@
 import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
+import { getSessionCookieNames } from "@/lib/config/app-environment";
 import type { DatabaseRepositories } from "@/lib/server/database/database.types";
 import type { AuthContext } from "@/types/auth";
 import { isAuthRequired } from "./authorization";
@@ -58,12 +59,13 @@ export function extractRequestTokens(request: Request | undefined): {
     if (token) accessToken = token;
   }
 
+  const { accessTokenCookie, refreshTokenCookie } = getSessionCookieNames();
   const cookies = parseCookies(request.headers.get("cookie"));
-  if (!accessToken && cookies[ACCESS_TOKEN_COOKIE]) {
-    accessToken = cookies[ACCESS_TOKEN_COOKIE];
+  if (!accessToken && cookies[accessTokenCookie]) {
+    accessToken = cookies[accessTokenCookie];
   }
 
-  const refreshToken = cookies[REFRESH_TOKEN_COOKIE] ?? null;
+  const refreshToken = cookies[refreshTokenCookie] ?? null;
 
   const forwardedFor = request.headers.get("x-forwarded-for");
   const ipAddress =
@@ -98,13 +100,14 @@ export function setAuthSessionCookies(params: {
       params.expiresAt && params.expiresAt > nowSec ? params.expiresAt - nowSec : 3600;
     const maxAgeRefresh = 60 * 60 * 24 * 30; // 30 dias
 
+    const { accessTokenCookie, refreshTokenCookie } = getSessionCookieNames();
     const cookies: string[] = [
-      `${ACCESS_TOKEN_COOKIE}=${encodeURIComponent(params.accessToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeAccess}${secureAttr}`,
+      `${accessTokenCookie}=${encodeURIComponent(params.accessToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeAccess}${secureAttr}`,
     ];
 
     if (params.refreshToken) {
       cookies.push(
-        `${REFRESH_TOKEN_COOKIE}=${encodeURIComponent(params.refreshToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeRefresh}${secureAttr}`,
+        `${refreshTokenCookie}=${encodeURIComponent(params.refreshToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeRefresh}${secureAttr}`,
       );
     }
 
@@ -116,9 +119,10 @@ export function setAuthSessionCookies(params: {
 
 export function clearAuthSessionCookies(): void {
   try {
+    const { accessTokenCookie, refreshTokenCookie } = getSessionCookieNames();
     const cookies: string[] = [
-      `${ACCESS_TOKEN_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
-      `${REFRESH_TOKEN_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+      `${accessTokenCookie}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+      `${refreshTokenCookie}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
     ];
     setResponseHeader("Set-Cookie", cookies);
   } catch {

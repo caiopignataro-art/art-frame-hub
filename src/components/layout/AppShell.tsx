@@ -25,6 +25,10 @@ import {
 import { toast } from "sonner";
 import { RouteAccessGuard, useAuth } from "@/components/auth/AuthContextProvider";
 import { CommandPalette } from "@/components/layout/CommandPalette";
+import {
+  StagingEnvironmentBadge,
+  StagingEnvironmentBanner,
+} from "@/components/layout/StagingEnvironmentBanner";
 import { produtosService } from "@/lib/services/produtos.service";
 import { PRODUTO_TIPO_LABEL } from "@/types/erp";
 import { Badge } from "@/components/ui/badge";
@@ -762,6 +766,7 @@ export function AppShell({
       )}
 
       <SidebarInset className="min-w-0">
+        <StagingEnvironmentBanner />
         <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border/80 bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             {!isFocus ? (
@@ -782,6 +787,7 @@ export function AppShell({
               </Link>
             )}
             <HeaderBreadcrumbs pathname={pathname} fallbackTitle={title} />
+            <StagingEnvironmentBadge />
           </div>
 
           <div className="flex items-center gap-1.5">

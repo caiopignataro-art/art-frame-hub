@@ -6,7 +6,40 @@
  * integrado, basta consumir a fila e chamar `marcarEnviado` / `marcarFalha`.
  */
 import { supabase } from "@/integrations/supabase/client";
+import { isExternalIntegrationsBlocked } from "@/lib/config/app-environment";
 import type { NotificacaoWhatsapp, NotificacaoWhatsappInsert, WhatsappEvento } from "@/types/erp";
+
+/**
+ * Prepara o payload de inserção em `notificacoes_whatsapp`.
+ * Quando integrações externas estão bloqueadas (ex.: STAGING), grava com
+ * `status = "cancelado"` (valor permitido na constraint CHECK do banco),
+ * motivo explícito em `erro` e flags no `payload`, garantindo que nenhum
+ * worker que consuma registros `status = "pendente"` dispare envios reais.
+ */
+export function buildSafeWhatsappInsert(
+  input: NotificacaoWhatsappInsert,
+  blocked: boolean = isExternalIntegrationsBlocked(),
+): NotificacaoWhatsappInsert {
+  if (!blocked) {
+    return input;
+  }
+
+  const basePayload =
+    input.payload && typeof input.payload === "object" && !Array.isArray(input.payload)
+      ? (input.payload as Record<string, unknown>)
+      : {};
+
+  return {
+    ...input,
+    status: "cancelado",
+    erro: "Envio externo bloqueado automaticamente no ambiente STAGING / TESTES.",
+    payload: {
+      ...basePayload,
+      staging_blocked: true,
+      external_dispatch_blocked: true,
+    } as never,
+  };
+}
 
 export const whatsappService = {
   async list(opts?: { status?: string; limit?: number }): Promise<NotificacaoWhatsapp[]> {
@@ -32,9 +65,10 @@ export const whatsappService = {
   },
 
   async enfileirar(input: NotificacaoWhatsappInsert) {
+    const safeInput = buildSafeWhatsappInsert(input);
     const { data, error } = await supabase
       .from("notificacoes_whatsapp")
-      .insert(input)
+      .insert(safeInput)
       .select("*")
       .single();
     if (error) throw error;
@@ -60,6 +94,11 @@ export const whatsappService = {
   },
 
   async marcarEnviado(id: string) {
+    if (isExternalIntegrationsBlocked()) {
+      throw new Error(
+        "Envio externo de WhatsApp bloqueado no ambiente STAGING / TESTES (marcarEnviado negado).",
+      );
+    }
     const { error } = await supabase
       .from("notificacoes_whatsapp")
       .update({ status: "enviado", enviado_em: new Date().toISOString() })

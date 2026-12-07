@@ -12,6 +12,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth/AuthContextProvider";
+import {
+  StagingEnvironmentBadge,
+  StagingEnvironmentBanner,
+} from "@/components/layout/StagingEnvironmentBanner";
+import { isStagingEnvironment } from "@/lib/config/app-environment";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -123,121 +128,131 @@ function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-muted/30 px-4 py-12">
-      <div className="w-full max-w-md space-y-6">
-        <div className="flex flex-col items-center text-center">
-          <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Frame className="h-5 w-5" />
+    <div className="flex min-h-screen flex-col bg-muted/30">
+      <StagingEnvironmentBanner />
+      <div className="flex flex-1 flex-col items-center justify-center px-4 py-12">
+        <div className="w-full max-w-md space-y-6">
+          <div className="flex flex-col items-center text-center">
+            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <Frame className="h-5 w-5" />
+            </div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-bold tracking-tight text-foreground">ART FRAME HUB</h1>
+              <StagingEnvironmentBadge />
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {isStagingEnvironment()
+                ? "Ambiente de Homologação (STAGING) — Login próprio de testes"
+                : "Molduraria ERP — Gestão Comercial, Estoque e Produção"}
+            </p>
           </div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground">ART FRAME HUB</h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Molduraria ERP — Gestão Comercial, Estoque e Produção
-          </p>
-        </div>
 
-        {expired === "1" && !errorMessage && (
-          <Alert variant="default" className="border-amber-500/40 bg-amber-500/5">
-            <AlertCircle className="h-4 w-4 text-amber-600" />
-            <AlertTitle className="text-amber-700 dark:text-amber-400">Sessão expirada</AlertTitle>
-            <AlertDescription className="text-xs text-muted-foreground">
-              Por segurança, sua sessão foi encerrada. Faça login novamente para continuar.
-            </AlertDescription>
-          </Alert>
-        )}
+          {expired === "1" && !errorMessage && (
+            <Alert variant="default" className="border-amber-500/40 bg-amber-500/5">
+              <AlertCircle className="h-4 w-4 text-amber-600" />
+              <AlertTitle className="text-amber-700 dark:text-amber-400">
+                Sessão expirada
+              </AlertTitle>
+              <AlertDescription className="text-xs text-muted-foreground">
+                Por segurança, sua sessão foi encerrada. Faça login novamente para continuar.
+              </AlertDescription>
+            </Alert>
+          )}
 
-        {errorMessage && (
-          <Alert variant="destructive">
-            <AlertCircle className="h-4 w-4" />
-            <AlertTitle>Falha na autenticação</AlertTitle>
-            <AlertDescription className="text-xs">{errorMessage}</AlertDescription>
-          </Alert>
-        )}
+          {errorMessage && (
+            <Alert variant="destructive">
+              <AlertCircle className="h-4 w-4" />
+              <AlertTitle>Falha na autenticação</AlertTitle>
+              <AlertDescription className="text-xs">{errorMessage}</AlertDescription>
+            </Alert>
+          )}
 
-        <Card className="border-border shadow-sm">
-          <CardHeader className="space-y-1 pb-4">
-            <CardTitle className="text-lg font-semibold">Acessar sua conta</CardTitle>
-            <CardDescription className="text-xs">
-              Informe suas credenciais corporativas para acessar o sistema.
-            </CardDescription>
-          </CardHeader>
+          <Card className="border-border shadow-sm">
+            <CardHeader className="space-y-1 pb-4">
+              <CardTitle className="text-lg font-semibold">Acessar sua conta</CardTitle>
+              <CardDescription className="text-xs">
+                Informe suas credenciais corporativas para acessar o sistema.
+              </CardDescription>
+            </CardHeader>
 
-          <form onSubmit={handleSubmit}>
-            <CardContent className="space-y-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="login-email">E-mail</Label>
-                <Input
-                  id="login-email"
-                  type="email"
-                  autoComplete="email"
-                  placeholder="seu.nome@empresa.com.br"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  disabled={submitting}
-                  required
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="login-password">Senha</Label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetEmail(email);
-                      setResetSent(false);
-                      setResetOpen(true);
-                    }}
-                    className="text-xs font-medium text-primary hover:underline"
-                  >
-                    Esqueceu sua senha?
-                  </button>
-                </div>
-                <div className="relative">
+            <form onSubmit={handleSubmit}>
+              <CardContent className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="login-email">E-mail</Label>
                   <Input
-                    id="login-password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="current-password"
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    id="login-email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="seu.nome@empresa.com.br"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
                     disabled={submitting}
-                    className="pr-10"
                     required
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
-                    tabIndex={-1}
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
                 </div>
-              </div>
-            </CardContent>
 
-            <CardFooter className="flex flex-col gap-3 pt-2">
-              <Button type="submit" className="w-full" disabled={submitting}>
-                {submitting ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Autenticando…
-                  </>
-                ) : (
-                  <>
-                    <Lock className="mr-2 h-4 w-4" />
-                    Entrar
-                  </>
-                )}
-              </Button>
-            </CardFooter>
-          </form>
-        </Card>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="login-password">Senha</Label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetEmail(email);
+                        setResetSent(false);
+                        setResetOpen(true);
+                      }}
+                      className="text-xs font-medium text-primary hover:underline"
+                    >
+                      Esqueceu sua senha?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Input
+                      id="login-password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
+                      placeholder="••••••••"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      disabled={submitting}
+                      className="pr-10"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+                      tabIndex={-1}
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              </CardContent>
 
-        <p className="text-center text-xs text-muted-foreground">
-          O cadastro de novos usuários é restrito aos administradores do sistema.
-        </p>
+              <CardFooter className="flex flex-col gap-3 pt-2">
+                <Button type="submit" className="w-full" disabled={submitting}>
+                  {submitting ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Autenticando…
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="mr-2 h-4 w-4" />
+                      Entrar
+                    </>
+                  )}
+                </Button>
+              </CardFooter>
+            </form>
+          </Card>
+
+          <p className="text-center text-xs text-muted-foreground">
+            O cadastro de novos usuários é restrito aos administradores do sistema.
+          </p>
+        </div>
       </div>
 
       {/* Dialog de Recuperação de Senha */}

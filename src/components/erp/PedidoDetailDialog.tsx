@@ -11,6 +11,7 @@ import { PedidoStatusBadge, PagamentoStatusBadge } from "@/components/erp/Status
 import { pedidosService } from "@/lib/services/pedidos.service";
 import { historicoService } from "@/lib/services/historico.service";
 import { whatsappService } from "@/lib/services/whatsapp.service";
+import { isExternalIntegrationsBlocked } from "@/lib/config/app-environment";
 import { formatBRL, formatDate, formatDateTime } from "@/lib/format";
 import {
   FORMA_PAGAMENTO_LABEL,
@@ -111,6 +112,12 @@ export function PedidoDetailDialog({
         itens: p.itens ?? [],
       });
       const tel = p.cliente?.whatsapp ?? p.cliente?.telefone ?? "";
+      if (isExternalIntegrationsBlocked()) {
+        toast.info(
+          "PDF baixado. Envio externo de WhatsApp bloqueado no ambiente STAGING / TESTES.",
+        );
+        return;
+      }
       window.open(whatsappUrl(tel, msg), "_blank");
 
       await pedidosService.marcarWhatsappEnviado(p.id);

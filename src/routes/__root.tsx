@@ -13,6 +13,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AuthProvider } from "@/components/auth/AuthContextProvider";
 import { Toaster } from "@/components/ui/sonner";
+import { isStagingEnvironment } from "@/lib/config/app-environment";
 
 function NotFoundComponent() {
   return (
@@ -87,7 +88,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Art Frame Hub — Molduraria ERP" },
+      {
+        title: isStagingEnvironment()
+          ? "[STAGING] Art Frame Hub — Ambiente de Testes"
+          : "Art Frame Hub — Molduraria ERP",
+      },
       {
         name: "description",
         content:

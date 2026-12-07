@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { validateStagingDatabaseIsolation } from "@/lib/config/app-environment";
 import { InternalServerError, ValidationError } from "@/lib/server/errors/app-error";
 
 export interface SupabaseEnvConfig {
@@ -21,6 +22,11 @@ export function getSupabaseEnvConfig(): SupabaseEnvConfig {
     throw new InternalServerError(
       `Configuração obrigatória do banco ausente no servidor: ${missing.join(", ")}.`,
     );
+  }
+
+  const isolation = validateStagingDatabaseIsolation({ supabaseUrl: url });
+  if (!isolation.ok) {
+    throw new InternalServerError(isolation.reason);
   }
 
   return {

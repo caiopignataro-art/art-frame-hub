@@ -1,5 +1,9 @@
 import { UnauthorizedError, ValidationError } from "@/lib/server/errors/app-error";
 import { mapSupabaseError } from "@/lib/server/errors/supabase-error.mapper";
+import {
+  assertExternalIntegrationAllowed,
+  checkExternalIntegration,
+} from "@/lib/server/guards/external-integrations.guard";
 import type { AuthIdentity, SignInInput } from "@/types/auth";
 import {
   createAdminSupabaseClient,
@@ -140,6 +144,8 @@ export class SupabaseServerAuthAdapter {
   }
 
   async requestPasswordReset(email: string, redirectTo?: string): Promise<void> {
+    assertExternalIntegrationAllowed("email");
+
     const normalized = email.trim().toLowerCase();
     if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
       throw new ValidationError("Informe um endereço de e-mail válido para recuperação de senha.");
@@ -196,6 +202,16 @@ export class SupabaseServerAuthAdapter {
       return {
         provisioned: true,
         providerSubject: data.user?.id ?? null,
+      };
+    }
+
+    const emailCheck = checkExternalIntegration("email");
+    if (emailCheck.blocked) {
+      return {
+        provisioned: false,
+        providerSubject: null,
+        notice:
+          "Modo STAGING: envio de convite por e-mail externo bloqueado. Para provisionar credenciais em STAGING sem disparar e-mails, defina uma senha explícita (mínimo 6 caracteres) ou execute o seed de STAGING.",
       };
     }
 

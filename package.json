@@ -5,9 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
+    "dev:staging": "vite dev --mode staging",
     "build": "vite build",
     "build:dev": "vite build --mode development",
+    "build:staging": "vite build --mode staging",
     "preview": "vite preview",
+    "staging:seed": "bun run scripts/staging/seed-staging.ts",
+    "staging:reset": "bun run scripts/staging/reset-staging.ts",
+    "test:unit": "bun test tests/fase-a-auth-rbac.test.ts tests/post-redesign-stabilization.test.ts tests/staging-environment.test.ts",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
