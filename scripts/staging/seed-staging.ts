@@ -159,9 +159,12 @@ export async function runStagingSeed(): Promise<void> {
     .upsert([...STAGING_ORDENS_PRODUCAO], { onConflict: "id" });
   if (opErr) throw opErr;
 
-  const { error: pedErr } = await admin
-    .from("pedidos")
-    .upsert([...STAGING_PEDIDOS], { onConflict: "id" });
+  // O banco só aceita pedido aprovado que já tenha pagamento: os novos entram como orçamento e
+  // recebem o status final depois dos pagamentos.
+  const { error: pedErr } = await admin.from("pedidos").upsert(
+    STAGING_PEDIDOS.map((p) => (p.status === "aprovado" ? { ...p, status: "orcamento" } : p)),
+    { onConflict: "id", ignoreDuplicates: true },
+  );
   if (pedErr) throw pedErr;
 
   const { error: itemErr } = await admin
@@ -178,6 +181,11 @@ export async function runStagingSeed(): Promise<void> {
     .from("pagamentos")
     .upsert([...STAGING_PAGAMENTOS], { onConflict: "id" });
   if (pagErr) throw pagErr;
+
+  const { error: statusErr } = await admin
+    .from("pedidos")
+    .upsert([...STAGING_PEDIDOS], { onConflict: "id" });
+  if (statusErr) throw statusErr;
 
   console.log(
     "[STAGING] Seed concluído com sucesso! Todos os módulos populados com dados fictícios.",

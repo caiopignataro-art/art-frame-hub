@@ -46,12 +46,10 @@ import {
   assertUserManagerProtection,
   hasUserManagementPermissions,
 } from "@/lib/server/adapters/supabase/users.repository";
-import {
-  buildSessionAuthFromInternalUser,
-  executeCompletePasswordReset,
-} from "@/lib/server/functions/auth.functions";
+import { executeCompletePasswordReset } from "@/lib/server/auth/password-reset";
+import { executeSetUserStatus } from "@/lib/server/auth/user-status";
+import { buildSessionAuthFromInternalUser } from "@/lib/server/functions/auth.functions";
 import { resolveHealthHasActiveAdmin } from "@/lib/server/functions/health.functions";
-import { executeSetUserStatus } from "@/lib/server/functions/users.functions";
 import type { AppUserWithDetails, AuthContext, CreateAuthAuditLogInput } from "@/types/auth";
 import { INITIAL_ROLES_SEED, PERMISSION_CODES, type PermissionCode } from "@/types/permissions";
 

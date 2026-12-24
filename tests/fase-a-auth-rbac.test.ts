@@ -50,11 +50,9 @@ import {
   parseRecoveryParamsFromUrl,
   validatePasswordStrength,
 } from "@/lib/auth/password-recovery";
-import {
-  buildSessionAuthFromInternalUser,
-  executeCompletePasswordReset,
-} from "@/lib/server/functions/auth.functions";
-import { executeSetUserStatus } from "@/lib/server/functions/users.functions";
+import { executeCompletePasswordReset } from "@/lib/server/auth/password-reset";
+import { executeSetUserStatus } from "@/lib/server/auth/user-status";
+import { buildSessionAuthFromInternalUser } from "@/lib/server/functions/auth.functions";
 import type { AppUserWithDetails } from "@/types/auth";
 import {
   ACCESS_TOKEN_COOKIE,
@@ -828,7 +826,13 @@ describe("2. Testes Estáticos / Estruturais (Migration SQL, Catálogo RBAC e En
       path.join(ROOT_DIR, "src", "lib", "server", "functions", "auth.functions.ts"),
       "utf8",
     );
-    const completeFnBlock = authFnSrc.slice(authFnSrc.indexOf("export async function executeCompletePasswordReset"));
+    const resetModuleSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "src", "lib", "server", "auth", "password-reset.ts"),
+      "utf8",
+    );
+    const completeFnStart = authFnSrc.indexOf("export const completePasswordResetServerFn");
+    expect(completeFnStart).toBeGreaterThan(-1);
+    const completeFnBlock = resetModuleSrc + authFnSrc.slice(completeFnStart);
     expect(completeFnBlock).not.toContain("setAuthSessionCookies");
     expect(completeFnBlock).toContain("clearAuthSessionCookies");
   });

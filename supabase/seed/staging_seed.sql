@@ -83,10 +83,12 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 
 -- 6. Pedidos fictícios em todos os status do fluxo
+-- O pedido 90002 entra como orçamento e é aprovado no passo 10: `tg_validar_status_pedido` só
+-- aceita pedido aprovado que já tenha pagamento registrado.
 INSERT INTO public.pedidos (id, numero_pedido, cliente_id, status, forma_pagamento, valor_total, observacoes, ordem_producao_id)
 VALUES
   ('40000000-0000-4000-8000-000000000001', 90001, '20000000-0000-4000-8000-000000000001', 'orcamento', 'pix', 420.00, 'Orçamento fictício aguardando aprovação (STAGING).', NULL),
-  ('40000000-0000-4000-8000-000000000002', 90002, '20000000-0000-4000-8000-000000000002', 'aprovado', 'cartao_credito', 680.00, 'Pedido aprovado pronto para OP (STAGING).', NULL),
+  ('40000000-0000-4000-8000-000000000002', 90002, '20000000-0000-4000-8000-000000000002', 'orcamento', 'cartao_credito', 680.00, 'Pedido aprovado pronto para OP (STAGING).', NULL),
   ('40000000-0000-4000-8000-000000000003', 90003, '20000000-0000-4000-8000-000000000003', 'em_producao', 'pix', 540.00, 'Pedido vinculado à OP #9001 (STAGING).', '60000000-0000-4000-8000-000000000001'),
   ('40000000-0000-4000-8000-000000000004', 90004, '20000000-0000-4000-8000-000000000004', 'pronto', 'cartao_debito', 390.00, 'Pedido pronto para retirada (STAGING).', '60000000-0000-4000-8000-000000000002'),
   ('40000000-0000-4000-8000-000000000005', 90005, '20000000-0000-4000-8000-000000000005', 'entregue', 'dinheiro', 295.00, 'Pedido entregue e quitado (STAGING).', '60000000-0000-4000-8000-000000000002')
@@ -117,5 +119,10 @@ VALUES
   ('50000000-0000-4000-8000-000000000003', '40000000-0000-4000-8000-000000000004', 'cartao_debito', 'pendente', 390.00, 'Saldo pendente na retirada (STAGING).'),
   ('50000000-0000-4000-8000-000000000004', '40000000-0000-4000-8000-000000000005', 'dinheiro', 'pago', 295.00, 'Quitação integral fictícia (STAGING).')
 ON CONFLICT (id) DO NOTHING;
+
+-- 10. Aprovação do pedido 90002, agora com sinal registrado
+UPDATE public.pedidos
+SET status = 'aprovado'
+WHERE id = '40000000-0000-4000-8000-000000000002' AND status = 'orcamento';
 
 COMMIT;

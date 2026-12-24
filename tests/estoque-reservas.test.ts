@@ -286,13 +286,21 @@ describe("compatibilidade", () => {
     const old = db;
     db = await createMigratedDb();
     try {
-      // O seed insere pedidos aprovados antes dos pagamentos, o que `tg_validar_status_pedido`
-      // já rejeitava antes desta correção. Desligado aqui para exercitar só os gatilhos de estoque.
-      await db.exec("ALTER TABLE pedidos DISABLE TRIGGER pedidos_validar_status");
       const seed = path.resolve(import.meta.dir, "../supabase/seed/staging_seed.sql");
+      const resumo = () =>
+        one<{ pedidos: number; aprovados: number; reservas: number; estoque: number }>(
+          `SELECT (SELECT count(*)::int FROM pedidos) pedidos,
+                  (SELECT count(*)::int FROM pedidos WHERE status = 'aprovado') aprovados,
+                  (SELECT count(*)::int FROM reservas_estoque) reservas,
+                  (SELECT sum(estoque)::float FROM produtos) estoque`,
+        );
       await db.exec(fs.readFileSync(seed, "utf8"));
-      const n = await one<{ n: number }>("SELECT count(*)::int n FROM pedidos");
-      expect(n.n).toBeGreaterThan(0);
+      const primeira = await resumo();
+      expect(primeira).toMatchObject({ pedidos: 5, aprovados: 1 });
+
+      // Idempotente: repetir o seed não baixa estoque de novo
+      await db.exec(fs.readFileSync(seed, "utf8"));
+      expect(await resumo()).toEqual(primeira);
     } finally {
       await db.close();
       db = old;
