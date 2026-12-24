@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import { toast } from "sonner";
 import { Scissors, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/erp/PageHeader";
@@ -49,8 +50,16 @@ function RetalhosPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<RetalhoStatus | "todos">("todos");
 
+  const { can } = useAuth();
+  const canDiscard = can("estoque.discard");
+
   const descartar = useMutation({
-    mutationFn: (id: string) => estoqueService.descartarRetalho(id),
+    mutationFn: (id: string) => {
+      if (!canDiscard) {
+        throw new Error("Você não possui permissão para descartar retalhos.");
+      }
+      return estoqueService.descartarRetalho(id);
+    },
     onSuccess: () => {
       toast.success("Retalho descartado");
       qc.invalidateQueries({ queryKey: ["retalhos"] });
@@ -118,11 +127,11 @@ function RetalhosPage() {
               <TableHead>Origem</TableHead>
               <TableHead>Data do Corte</TableHead>
               <TableHead>Data de Uso</TableHead>
-              <TableHead className="text-right">Ações</TableHead>
+              {canDiscard && <TableHead className="text-right">Ações</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableLoadingRows columns={7} rows={5} />}
+            {isLoading && <TableLoadingRows columns={canDiscard ? 7 : 6} rows={5} />}
 
             {!isLoading &&
               filtered.map((r) => {
@@ -160,27 +169,29 @@ function RetalhosPage() {
                     <TableCell className="text-xs text-muted-foreground">
                       {r.data_uso ? formatDate(r.data_uso) : "—"}
                     </TableCell>
-                    <TableCell className="text-right">
-                      {r.status === "disponivel" && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-2 text-xs text-destructive hover:text-destructive"
-                          onClick={() => descartar.mutate(r.id)}
-                          disabled={descartar.isPending}
-                        >
-                          <Trash2 className="mr-1 h-3.5 w-3.5" />
-                          Descartar
-                        </Button>
-                      )}
-                    </TableCell>
+                    {canDiscard && (
+                      <TableCell className="text-right">
+                        {r.status === "disponivel" && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                            onClick={() => descartar.mutate(r.id)}
+                            disabled={descartar.isPending}
+                          >
+                            <Trash2 className="mr-1 h-3.5 w-3.5" />
+                            Descartar
+                          </Button>
+                        )}
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })}
 
             {!isLoading && filtered.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="p-0">
+                <TableCell colSpan={canDiscard ? 7 : 6} className="p-0">
                   <EmptyState
                     icon={Scissors}
                     title="Nenhum retalho registrado"

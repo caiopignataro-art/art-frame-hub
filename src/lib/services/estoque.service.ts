@@ -15,6 +15,8 @@ import type {
   FabricanteEstoqueMinimo,
 } from "@/types/estoque";
 import type { Produto } from "@/types/erp";
+import { normalizarFabricante, resolverEstoqueMinimo } from "@/lib/estoque-minimo";
+import { configuracoesService } from "@/lib/services/configuracoes.service";
 
 export interface PerfilEstoque {
   produto: Produto;
@@ -38,21 +40,20 @@ export interface EstoqueResumo {
   consumo_mes_cm: number;
 }
 
-async function getComprimentoBarra(): Promise<number> {
-  const { data } = await supabase
-    .from("configuracoes_sistema")
-    .select("valor")
-    .eq("chave", "estoque.comprimento_barra_cm")
-    .maybeSingle();
-  const v = data?.valor as unknown;
-  const n = typeof v === "number" ? v : Number(v);
-  return Number.isFinite(n) && n > 0 ? n : 270;
-}
-
 export const estoqueService = {
   /** Lista perfis de moldura com snapshot de estoque calculado. */
   async listarPerfis(): Promise<PerfilEstoque[]> {
-    const compBarra = await getComprimentoBarra();
+    const [settings, minimosFabricante] = await Promise.all([
+      configuracoesService.getAll(),
+      this.listarFabricanteMinimos(),
+    ]);
+    const compBarra = settings.comprimentoBarraCm;
+    const minimoPorFabricante = new Map(
+      minimosFabricante.map((f) => [
+        normalizarFabricante(f.fabricante),
+        Number(f.estoque_minimo_barras),
+      ]),
+    );
     const { data: produtos, error } = await supabase
       .from("produtos")
       .select("*")
@@ -85,7 +86,11 @@ export const estoqueService = {
       const retalhosCm = retalhosMap.get(p.id) ?? 0;
       const saldo = totalBarrasCm + retalhosCm;
       const reservado = reservasMap.get(p.id) ?? 0;
-      const minBarras = Number((p as { estoque_minimo_barras?: number }).estoque_minimo_barras ?? 0);
+      const minBarras = resolverEstoqueMinimo({
+        produto: p.estoque_minimo_barras,
+        fabricante: minimoPorFabricante.get(normalizarFabricante(p.fabricante)),
+        padrao: settings.estoqueMinimoBarras,
+      });
       return {
         produto: p as Produto,
         barras,
@@ -94,7 +99,8 @@ export const estoqueService = {
         retalhos_cm: retalhosCm,
         saldo_total_cm: saldo,
         reservado_cm: reservado,
-        disponivel_cm: saldo - reservado,
+        // A reserva já baixou barras e retalhos do saldo; `reservado_cm` é apenas informativo.
+        disponivel_cm: saldo,
         estoque_minimo_barras: minBarras,
         abaixo_minimo: barras < minBarras,
       };
@@ -180,7 +186,7 @@ export const estoqueService = {
       .eq("id", produtoId)
       .single();
     if (eP) throw eP;
-    const compBarra = await getComprimentoBarra();
+    const { comprimentoBarraCm: compBarra } = await configuracoesService.getAll();
     const atual = Number((prod as { estoque?: number }).estoque ?? 0);
     const novaQtd = Math.max(0, atual + deltaBarras);
     const saldoAntes = atual * compBarra;

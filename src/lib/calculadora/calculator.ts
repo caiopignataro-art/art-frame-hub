@@ -18,6 +18,7 @@ import type {
   PassePartoutDetalhe,
   PasseOrdem,
 } from "./types";
+import { DEFAULT_SYSTEM_SETTINGS } from "@/lib/config/system-settings";
 import type { Produto } from "@/types/erp";
 
 const round = (n: number, d = 4) => {
@@ -99,7 +100,7 @@ export function calcular(input: CalcInput): CalcResult {
   const qtd = Math.max(1, Number(input.quantidade) || 1);
   const la = Math.max(0, Number(input.largura_interna_cm) || 0);
   const aa = Math.max(0, Number(input.altura_interna_cm) || 0);
-  const barraCm = Math.max(1, Number(input.barra_cm) || 270);
+  const barraCm = Math.max(1, Number(input.barra_cm) || DEFAULT_SYSTEM_SETTINGS.comprimentoBarraCm);
 
   // ----- Passe-partouts (ordenados) -----
   const passesValidos = input.passe_partouts.filter((pp) => pp.produto);
@@ -137,7 +138,9 @@ export function calcular(input: CalcInput): CalcResult {
     };
   });
 
-  const passe_partout_excede_chapa = aberturaL > 100 || aberturaA > 80;
+  const chapaL = input.chapa_largura_cm ?? DEFAULT_SYSTEM_SETTINGS.chapaLarguraCm;
+  const chapaA = input.chapa_altura_cm ?? DEFAULT_SYSTEM_SETTINGS.chapaAlturaCm;
+  const passe_partout_excede_chapa = aberturaL > chapaL || aberturaA > chapaA;
 
   // ----- Molduras (produção + comercial) -----
   const perfilLargura = Math.max(0, Number(input.molduras[0]?.produto?.largura_cm) || 0);

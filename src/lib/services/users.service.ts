@@ -11,6 +11,7 @@ import {
   setUserStatusServerFn,
   updateUserServerFn,
   type CreateUserServerResponse,
+  type SetUserStatusServerResponse,
 } from "@/lib/server/functions/users.functions";
 import type {
   AppUserStatus,
@@ -45,7 +46,7 @@ export const usersService = {
     return updateUserServerFn({ data: { id, ...input } });
   },
 
-  async setStatus(id: string, status: AppUserStatus): Promise<AppUserWithDetails> {
+  async setStatus(id: string, status: AppUserStatus): Promise<SetUserStatusServerResponse> {
     return setUserStatusServerFn({ data: { id, status } });
   },
 

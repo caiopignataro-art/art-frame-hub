@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import { ChevronRight, Layers, Plus, Ruler, Scissors, Sparkles, Trash2 } from "lucide-react";
 import { PhotoManager } from "./PhotoManager";
 import { toast } from "sonner";
@@ -32,8 +33,7 @@ import {
 
 import { produtosService } from "@/lib/services/produtos.service";
 import { calculadoraService, novoPedidoStore } from "@/lib/services/calculadora.service";
-import { configuracoesService } from "@/lib/services/configuracoes.service";
-import { CONFIG_KEYS } from "@/types/estoque";
+import { useSystemSettings } from "@/hooks/use-system-settings";
 import { calcular } from "@/lib/calculadora/calculator";
 import type {
   CalcInput,
@@ -102,6 +102,8 @@ export function Calculadora({
   submitLabel = "Adicionar ao pedido",
 }: CalculadoraProps) {
   const navigate = useNavigate();
+  const { canAny } = useAuth();
+  const canAddToOrder = Boolean(onAdd) || canAny(["pedidos.create", "orcamentos.create"]);
 
   const perfilQ = useQuery({
     queryKey: ["produtos", "perfil_moldura"],
@@ -177,11 +179,8 @@ export function Calculadora({
   const [saving, setSaving] = React.useState(false);
   const [imagens, setImagens] = React.useState<string[]>([]);
 
-  const barraQ = useQuery({
-    queryKey: ["config", CONFIG_KEYS.comprimento_barra_cm],
-    queryFn: () => configuracoesService.getNumber(CONFIG_KEYS.comprimento_barra_cm, 270),
-  });
-  const barraCm = barraQ.data ?? 270;
+  const { settings } = useSystemSettings();
+  const { comprimentoBarraCm: barraCm, chapaLarguraCm, chapaAlturaCm } = settings;
 
   const [producaoOpen, setProducaoOpen] = React.useState(false);
 
@@ -312,6 +311,8 @@ export function Calculadora({
       observacoes: observacoes || undefined,
       imagens,
       barra_cm: barraCm,
+      chapa_largura_cm: chapaLarguraCm,
+      chapa_altura_cm: chapaAlturaCm,
     }),
     [
       quantidade,
@@ -327,6 +328,8 @@ export function Calculadora({
       observacoes,
       imagens,
       barraCm,
+      chapaLarguraCm,
+      chapaAlturaCm,
     ],
   );
 
@@ -808,7 +811,8 @@ export function Calculadora({
             </div>
             {result.passe_partouts.length > 0 && result.passe_partout_excede_chapa && (
               <p className="mt-1 rounded bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-400">
-                ⚠ O tamanho final do Passe-partout ultrapassa a chapa padrão de 100 × 80 cm.
+                ⚠ O tamanho final do Passe-partout ultrapassa a chapa padrão de{" "}
+                {chapaLarguraCm} × {chapaAlturaCm} cm.
               </p>
             )}
           </CardContent>
@@ -970,15 +974,17 @@ export function Calculadora({
               >
                 {cancelLabel}
               </Button>
-              <Button
-                type="button"
-                onClick={handleAdicionar}
-                disabled={!canSave || saving}
-                className="flex-2"
-              >
-                <Plus className="h-4 w-4" />
-                {submitLabel}
-              </Button>
+              {canAddToOrder && (
+                <Button
+                  type="button"
+                  onClick={handleAdicionar}
+                  disabled={!canSave || saving}
+                  className="flex-2"
+                >
+                  <Plus className="h-4 w-4" />
+                  {submitLabel}
+                </Button>
+              )}
             </div>
           </CardContent>
         </Card>

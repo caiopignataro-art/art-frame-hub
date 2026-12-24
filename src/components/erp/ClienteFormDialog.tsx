@@ -2,6 +2,7 @@ import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { z } from "zod";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,6 +57,8 @@ export function ClienteFormDialog({
   onSaved?: (c: Cliente) => void;
 }) {
   const qc = useQueryClient();
+  const { can } = useAuth();
+  const canSubmit = cliente?.id ? can("clientes.update") : can("clientes.create");
   const [form, setForm] = React.useState<FormState>(EMPTY);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
@@ -97,6 +100,10 @@ export function ClienteFormDialog({
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canSubmit) {
+      toast.error("Você não possui permissão para salvar alterações de clientes.");
+      return;
+    }
     const parsed = schema.safeParse(form);
     if (!parsed.success) {
       const errs: Record<string, string> = {};
@@ -152,7 +159,7 @@ export function ClienteFormDialog({
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={mutation.isPending}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={mutation.isPending}>
+            <Button type="submit" disabled={mutation.isPending || !canSubmit}>
               {cliente ? "Salvar" : "Cadastrar"}
             </Button>
           </DialogFooter>

@@ -5,12 +5,14 @@
  */
 import { sessionTokenStore } from "@/lib/auth/session-token.store";
 import {
+  completePasswordResetServerFn,
   getSessionServerFn,
   provisionFirstAdminServerFn,
   refreshSessionServerFn,
   requestPasswordResetServerFn,
   signInServerFn,
   signOutServerFn,
+  type CompletePasswordResetInput,
   type SessionStatusResponse,
   type SignInResponse,
 } from "@/lib/server/functions/auth.functions";
@@ -26,35 +28,6 @@ import type {
   SignInInput,
 } from "@/types/auth";
 
-/**
- * Concessão temporária (Fases B–E):
- * Injeta o `accessToken` volátil (mantido apenas em RAM via `sessionTokenStore`)
- * no cliente Supabase legado do navegador sem gravar `access_token` nem `refresh_token`
- * em `localStorage` via `supabase.auth.setSession(...)`.
- *
- * Plano de remoção: eliminar esta função na Fase E, após migrar os 12 serviços
- * operacionais para Server Functions e remover o uso de `@/integrations/supabase/client`.
- */
-async function syncLegacyBrowserClientSession(params: {
-  accessToken: string | null;
-}): Promise<void> {
-  if (typeof window === "undefined") return;
-  try {
-    const { supabase } = await import("@/integrations/supabase/client");
-    const mutableClient = supabase as unknown as {
-      accessToken?: () => Promise<string | null>;
-    };
-    if (params.accessToken) {
-      mutableClient.accessToken = async () => sessionTokenStore.getAccessToken();
-    } else {
-      mutableClient.accessToken = async () => null;
-      await supabase.auth.signOut({ scope: "local" });
-    }
-  } catch {
-    // Falha silenciosa caso o ambiente não suporte operações locais no cliente legado
-  }
-}
-
 export class ClientAuthProvider implements AuthProviderContract {
   async signIn(input: SignInInput): Promise<AuthSession> {
     const res = await this.signInWithContext(input);
@@ -67,18 +40,16 @@ export class ClientAuthProvider implements AuthProviderContract {
       accessToken: response.session.accessToken,
       expiresAt: response.session.expiresAt,
     });
-    await syncLegacyBrowserClientSession({
-      accessToken: response.session.accessToken,
-    });
     return response;
   }
 
   async signOut(): Promise<void> {
+    // Limpa o token em RAM imediatamente para bloquear novas requisições privadas durante o logout
+    sessionTokenStore.clear();
     try {
       await signOutServerFn();
     } finally {
       sessionTokenStore.clear();
-      await syncLegacyBrowserClientSession({ accessToken: null });
     }
   }
 
@@ -90,10 +61,8 @@ export class ClientAuthProvider implements AuthProviderContract {
         accessToken: status.accessToken,
         expiresAt: status.expiresAt ?? existing?.expiresAt ?? null,
       });
-      await syncLegacyBrowserClientSession({ accessToken: status.accessToken });
     } else if (!status.auth.isAuthenticated) {
       sessionTokenStore.clear();
-      await syncLegacyBrowserClientSession({ accessToken: null });
     }
     return status;
   }
@@ -132,23 +101,27 @@ export class ClientAuthProvider implements AuthProviderContract {
         accessToken: response.session.accessToken,
         expiresAt: response.session.expiresAt,
       });
-      await syncLegacyBrowserClientSession({
-        accessToken: response.session.accessToken,
-      });
       return response.session;
     } catch {
       sessionTokenStore.clear();
-      await syncLegacyBrowserClientSession({ accessToken: null });
       return null;
     }
   }
 
   async requestPasswordReset(email: string): Promise<void> {
     const redirectTo =
-      typeof window !== "undefined" ? `${window.location.origin}/login` : undefined;
+      typeof window !== "undefined" ? `${window.location.origin}/reset-password` : undefined;
     await requestPasswordResetServerFn({
       data: { email, redirectTo },
     });
+  }
+
+  async completePasswordReset(input: CompletePasswordResetInput): Promise<void> {
+    sessionTokenStore.clear();
+    await completePasswordResetServerFn({
+      data: input,
+    });
+    sessionTokenStore.clear();
   }
 
   async provisionFirstAdmin(input: {

@@ -72,9 +72,6 @@ export function inferModalidade(
   }
 }
 
-export const CONFIG_KEY_MAX_PARCELAS = "pagamentos.max_parcelas";
-export const DEFAULT_MAX_PARCELAS = 6;
-
 /** Snapshot financeiro persistido em pedido.metadados.pagamento. */
 export interface PagamentoSnapshot {
   modalidade: ModalidadePagamento;

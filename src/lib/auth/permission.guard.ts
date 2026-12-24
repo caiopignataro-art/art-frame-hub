@@ -14,7 +14,6 @@ export function canExecute(
   permission: PermissionCode,
 ): boolean {
   if (!auth || !auth.isAuthenticated || !auth.isActive) return false;
-  if (auth.roles.includes("admin")) return true;
   return auth.permissions.includes(permission);
 }
 
@@ -24,7 +23,6 @@ export function canExecuteAny(
   permissions: readonly PermissionCode[],
 ): boolean {
   if (!auth || !auth.isAuthenticated || !auth.isActive) return false;
-  if (auth.roles.includes("admin")) return true;
   return permissions.some((p) => auth.permissions.includes(p));
 }
 
@@ -34,7 +32,6 @@ export function canAccessModule(
   module: PermissionModule,
 ): boolean {
   if (!auth || !auth.isAuthenticated || !auth.isActive) return false;
-  if (auth.roles.includes("admin")) return true;
   return auth.permissions.some((code) => code.startsWith(`${module}.`));
 }
 
@@ -67,14 +64,20 @@ export const ROUTE_REQUIRED_PERMISSIONS: Record<string, readonly PermissionCode[
   ],
 };
 
+export const PUBLIC_AUTH_PATHS = new Set<string>(["/login", "/reset-password"]);
+
+export function isPublicAuthPath(pathname: string): boolean {
+  const normalized = pathname.endsWith("/") && pathname !== "/" ? pathname.slice(0, -1) : pathname;
+  return PUBLIC_AUTH_PATHS.has(normalized);
+}
+
 export function canAccessPathname(
   auth:
     Pick<AuthContext, "isAuthenticated" | "isActive" | "roles" | "permissions"> | null | undefined,
   pathname: string,
 ): boolean {
-  if (pathname === "/login") return true;
+  if (isPublicAuthPath(pathname)) return true;
   if (!auth || !auth.isAuthenticated || !auth.isActive) return false;
-  if (auth.roles.includes("admin")) return true;
 
   if (pathname.startsWith("/producao/ordens/")) {
     return canExecuteAny(auth, ["producao.view"]);

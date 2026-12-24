@@ -5,19 +5,23 @@
 import { jsPDF } from "jspdf";
 import type { Cliente, Pedido, PedidoItem } from "@/types/erp";
 import { FORMA_PAGAMENTO_LABEL, PEDIDO_STATUS_LABEL } from "@/types/erp";
+import { DEFAULT_SYSTEM_SETTINGS, type SystemSettings } from "@/lib/config/system-settings";
 import { formatBRL, formatDate } from "@/lib/format";
 
-const EMPRESA = {
-  nome: "Molduraria",
-  subtitulo: "Quadros personalizados",
-};
+const SUBTITULO = "Quadros personalizados";
+
+export type DadosEmpresa = Pick<
+  SystemSettings,
+  "empresaNome" | "empresaTelefone" | "empresaEndereco" | "empresaCnpj"
+>;
 
 export function gerarPedidoPDF(opts: {
   pedido: Pedido;
   cliente: Cliente | null;
   itens: PedidoItem[];
+  empresa?: DadosEmpresa;
 }): { blob: Blob; dataUrl: string; filename: string } {
-  const { pedido, cliente, itens } = opts;
+  const { pedido, cliente, itens, empresa = DEFAULT_SYSTEM_SETTINGS } = opts;
   const doc = new jsPDF({ unit: "pt", format: "a4" });
   const W = doc.internal.pageSize.getWidth();
   let y = 48;
@@ -25,10 +29,22 @@ export function gerarPedidoPDF(opts: {
   // Cabeçalho
   doc.setFont("helvetica", "bold");
   doc.setFontSize(18);
-  doc.text(EMPRESA.nome, 40, y);
+  doc.text(empresa.empresaNome, 40, y);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
-  doc.text(EMPRESA.subtitulo, 40, y + 14);
+  const linhasEmpresa = [
+    SUBTITULO,
+    [
+      empresa.empresaTelefone && `Tel.: ${empresa.empresaTelefone}`,
+      empresa.empresaCnpj && `CNPJ: ${empresa.empresaCnpj}`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    ...(empresa.empresaEndereco
+      ? (doc.splitTextToSize(empresa.empresaEndereco, W - 240) as string[])
+      : []),
+  ].filter(Boolean);
+  linhasEmpresa.forEach((linha, i) => doc.text(linha, 40, y + 14 + i * 12));
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(12);
@@ -38,7 +54,7 @@ export function gerarPedidoPDF(opts: {
   doc.text(`Status: ${PEDIDO_STATUS_LABEL[pedido.status]}`, W - 40, y + 14, { align: "right" });
   doc.text(`Emitido: ${formatDate(pedido.data_pedido ?? pedido.created_at)}`, W - 40, y + 28, { align: "right" });
 
-  y += 56;
+  y += Math.max(56, 14 + linhasEmpresa.length * 12 + 8);
   doc.setDrawColor(220);
   doc.line(40, y, W - 40, y);
   y += 18;
@@ -121,10 +137,11 @@ export function gerarMensagemWhatsapp(opts: {
   pedido: Pedido;
   cliente: Cliente | null;
   itens: PedidoItem[];
+  empresa?: DadosEmpresa;
 }): string {
-  const { pedido, cliente, itens } = opts;
+  const { pedido, cliente, itens, empresa = DEFAULT_SYSTEM_SETTINGS } = opts;
   const linhas = [
-    `*Pedido #${pedido.numero_pedido}* — ${EMPRESA.nome}`,
+    `*Pedido #${pedido.numero_pedido}* — ${empresa.empresaNome}`,
     cliente ? `Cliente: ${cliente.nome}` : "",
     `Status: ${PEDIDO_STATUS_LABEL[pedido.status]}`,
     pedido.data_entrega_prevista
@@ -145,8 +162,14 @@ export function gerarMensagemWhatsapp(opts: {
   return linhas.join("\n");
 }
 
+/** Só dígitos, com DDI 55 quando o número tem apenas DDD + telefone (10 ou 11 dígitos). */
+export function normalizarWhatsapp(telefone: string | null | undefined): string {
+  const digits = (telefone ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  return digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
+}
+
 export function whatsappUrl(telefone: string | null | undefined, mensagem: string): string {
-  const digits = (telefone ?? "").replace(/\D/g, "");
+  const digits = normalizarWhatsapp(telefone);
   const base = digits ? `https://wa.me/${digits}` : `https://wa.me/`;
   return `${base}?text=${encodeURIComponent(mensagem)}`;
 }

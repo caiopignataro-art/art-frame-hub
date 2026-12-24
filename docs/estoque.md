@@ -14,56 +14,57 @@ representa **número de barras disponíveis**.
 | Chave | Padrão | Significado |
 |---|---|---|
 | `estoque.comprimento_barra_cm` | 270 | Comprimento de cada barra de moldura |
-| `estoque.perda_corte_percentual` | 15 | % acrescido ao consumo para cobrir perdas no corte |
-| `estoque.estoque_minimo_barras_default` | 2 | Mínimo padrão por perfil quando não definido individualmente |
+| `estoque.perda_corte_percentual` | 15 | % somado ao consumo para cobrir perdas no corte |
+| `estoque.estoque_minimo_barras_default` | 2 | Mínimo para perfis sem valor próprio nem do fabricante |
+| `estoque.retalho_minimo_cm` | 1 | Menor sobra que vira retalho |
 
-Tudo editável em `/configuracoes`.
+Tudo editável em `/configuracoes`. O catálogo completo, com limites e padrões, fica em
+`src/lib/config/system-settings.ts`.
+
+**Estoque mínimo:** produto (`estoque_minimo_barras`) → fabricante → padrão geral. Zero significa
+"não definido".
 
 ## Regra de consumo da moldura
 
 ```
-largura_externa = largura_final + (Larg(Cm) * 2)
-altura_externa  = altura_final  + (Larg(Cm) * 2)
-perimetro_cm    = (largura_externa + altura_externa) * 2
-consumo_cm      = perimetro_cm * (1 + perda_corte/100)
+perimetro_cm = (peça horizontal + peça vertical) * 2 * quantidade
+consumo_cm   = perimetro_cm * (1 + perda_corte/100)
+barras       = maior entre o plano de corte da calculadora e CEIL(consumo / comprimento da barra)
 ```
 
-`Larg(Cm)` vem da planilha do perfil (`produtos.largura_cm`).
-`largura_final` e `altura_final` vêm da Calculadora
-(largura interna + soma dos passe-partouts).
+As peças **já incluem** a largura do perfil (`largura_final_cm` da calculadora também).
 
 ### Exemplo
-Arte 40×50, passe-partout 5 cm, perfil de 3 cm, perda 15%:
-- final: 50×60
-- externa: 56×66
-- perímetro: 244 cm
-- consumo: **280,6 cm**
+Arte 20×20, perfil de 2 cm, perda 15%: peças de 24 cm, perímetro 96 cm, consumo **110,4 cm**.
+Baixa **1 barra**; na conclusão entra um retalho de 159,6 cm.
 
 ## Fluxo de estoque (triggers no banco)
 
-| Evento de pedido | Ação automática |
+| Evento | Ação automática |
 |---|---|
-| Inserido com status de produção | `processar_reserva_pedido` |
-| `status → aguardando_producao` | `processar_reserva_pedido` |
-| `status → cancelado` | `estornar_reservas_pedido` |
+| Pedido sai de `orcamento` | `processar_reserva_pedido` |
+| Pedido volta para `orcamento` | `estornar_reservas_pedido` |
+| Item incluído em pedido `aprovado`/`em_producao` | Reserva o item |
+| Item ou pedido excluído | Estorna antes da exclusão |
 | `status → pronto`/`entregue` | `consumir_reservas_pedido` (gera retalhos) |
 
+Falhas nesses gatilhos **cancelam a operação** e aparecem na tela.
+
 ### `processar_reserva_pedido(pedido_id)`
-Para cada item do pedido e cada moldura nele:
-1. Calcula o consumo (regra acima).
-2. **Procura retalho disponível** do mesmo perfil com `comprimento_cm >= consumo`,
-   escolhendo o **menor que atenda**. Se encontrar, marca o retalho como `usado`,
-   cria a reserva apontando para ele, e se sobrar pedaço gera **novo retalho**.
-3. Se não houver retalho, debita das barras (fração) e cria a reserva.
-4. Cria a **ordem de produção** correspondente.
+Idempotente por item. Para cada moldura:
+1. Procura o **menor retalho** disponível que atenda ao consumo inteiro.
+2. Sem retalho, baixa **barras inteiras** e grava `quantidade_barras` e `sobras_cm` na reserva.
+3. Se faltar estoque, não bloqueia: baixa o que houver e registra `ESTOQUE INSUFICIENTE` na movimentação.
+4. Cria a ficha de consumo em `ordens_producao`.
 
 ### `consumir_reservas_pedido(pedido_id)`
-Converte reservas ativas em `consumida`, e para reservas que vieram de barra
-nova gera um retalho com a sobra (`comprimento_barra - consumo % comprimento_barra`).
+Marca a reserva como `consumida` e transforma `sobras_cm` em retalhos.
 
 ### `estornar_reservas_pedido(pedido_id)`
-Devolve barras (fração) ao estoque ou reativa retalhos usados, e marca a
-reserva como `estornada`.
+Devolve exatamente as barras baixadas ou reativa o retalho usado.
+
+> Reservas anteriores a 24/12/2026 não têm `quantidade_barras` e seguem a regra antiga no estorno.
+> Saldos antigos não foram recalculados; faça uma contagem física após aplicar a migration.
 
 ## Tabelas
 
@@ -88,7 +89,7 @@ Em `src/lib/services/estoque.service.ts`:
 - `setMinimoProduto()` / `setMinimoFabricante()`
 
 Em `src/lib/services/configuracoes.service.ts`:
-- `list()` / `getNumber()` / `setNumber()`
+- `list()` / `getAll()` / `save()`
 
 ## Auditoria
 Toda movimentação registra em `estoque_movimentacoes`: produto, pedido,
@@ -98,14 +99,13 @@ saldo anterior e posterior, usuário (JWT email ou "sistema") e observação.
 ## Fluxograma
 ```
 Pedido aprovado
-  └── trigger: processar_reserva_pedido
-        ├── retalho serve? → uso_retalho + sobra vira retalho novo
-        └── senão        → reserva de barra + débito proporcional
-              └── cria ordem_producao
+  └── processar_reserva_pedido
+        ├── retalho serve? → retalho fica "usado"
+        └── senão         → baixa barras inteiras
 
-Pedido cancelado
-  └── trigger: estornar_reservas_pedido → barras/retalhos voltam
+Pedido volta para Orçamento, ou é excluído
+  └── estornar_reservas_pedido → barras/retalhos voltam
 
 Pedido pronto/entregue
-  └── trigger: consumir_reservas_pedido → reserva vira consumo + retalho sobra
+  └── consumir_reservas_pedido → reserva vira consumo + sobras viram retalhos
 ```

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import {
   Table,
   TableBody,
@@ -125,11 +126,19 @@ export function ConcluirPedidoButton({
   disabled?: boolean;
 }) {
   const qc = useQueryClient();
+  const { can } = useAuth();
+  const canCompleteOrder = can("producao.complete_order");
+  const effectiveDisabled = disabled || !canCompleteOrder;
   const queryKey = productionKeys.ordem(opId);
   const [isOpen, setIsOpen] = React.useState(false);
 
   const mutation = useMutation({
-    mutationFn: () => ordemProducaoService.concluirPedidoProducao(pedidoId),
+    mutationFn: () => {
+      if (!canCompleteOrder) {
+        throw new Error("Você não possui permissão para concluir pedidos na produção.");
+      }
+      return ordemProducaoService.concluirPedidoProducao(pedidoId);
+    },
     onMutate: async () => {
       await qc.cancelQueries({ queryKey });
       const previousOpData = qc.getQueryData(queryKey);
@@ -197,7 +206,7 @@ export function ConcluirPedidoButton({
         size="sm"
         variant="outline"
         className="border-green-600 text-green-700 hover:bg-green-50 h-7 text-xs py-1 px-2"
-        disabled={disabled || mutation.isPending}
+        disabled={effectiveDisabled || mutation.isPending}
         onClick={() => setIsOpen(true)}
       >
         Concluir Pedido
@@ -244,10 +253,18 @@ export function PreparedItemControl({
   disabled?: boolean;
 }) {
   const qc = useQueryClient();
+  const { can } = useAuth();
+  const canCompleteItem = can("producao.complete_item");
+  const isDisabled = disabled || !canCompleteItem;
   const queryKey = productionKeys.ordem(opId);
 
   const mutation = useMutation({
-    mutationFn: (newVal: boolean) => ordemProducaoService.marcarItemPreparado(itemId, newVal),
+    mutationFn: (newVal: boolean) => {
+      if (!canCompleteItem) {
+        throw new Error("Você não possui permissão para concluir itens de produção.");
+      }
+      return ordemProducaoService.marcarItemPreparado(itemId, newVal);
+    },
     onMutate: async (newVal) => {
       await qc.cancelQueries({ queryKey });
       const previousOpData = qc.getQueryData(queryKey);
@@ -307,7 +324,7 @@ export function PreparedItemControl({
     return (
       <button
         onClick={() => mutation.mutate(!preparado)}
-        disabled={disabled}
+        disabled={isDisabled}
         title="Erro ao atualizar. Clique para tentar novamente."
         className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-destructive text-[10px] text-destructive hover:bg-destructive/10 transition-colors"
       >
@@ -319,7 +336,7 @@ export function PreparedItemControl({
   return (
     <button
       onClick={() => mutation.mutate(!preparado)}
-      disabled={disabled}
+      disabled={isDisabled}
       className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors ${
         preparado
           ? "border-green-600 bg-green-600 text-white"
@@ -342,10 +359,18 @@ export function PreparedComponentControl({
   disabled?: boolean;
 }) {
   const qc = useQueryClient();
+  const { can } = useAuth();
+  const canPrepareComponent = can("producao.prepare_component");
+  const isDisabled = disabled || !canPrepareComponent;
   const queryKey = productionKeys.ordem(opId);
 
   const mutation = useMutation({
-    mutationFn: (newVal: boolean) => ordemProducaoService.marcarComponentePreparado(componente.id, newVal),
+    mutationFn: (newVal: boolean) => {
+      if (!canPrepareComponent) {
+        throw new Error("Você não possui permissão para preparar componentes na OP.");
+      }
+      return ordemProducaoService.marcarComponentePreparado(componente.id, newVal);
+    },
     onMutate: async (newVal) => {
       await qc.cancelQueries({ queryKey });
       const previousOpData = qc.getQueryData(queryKey);
@@ -420,7 +445,7 @@ export function PreparedComponentControl({
     return (
       <button
         onClick={() => mutation.mutate(!componente.preparado)}
-        disabled={disabled}
+        disabled={isDisabled}
         title="Erro ao atualizar. Clique para tentar novamente."
         className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-destructive text-[9px] text-destructive hover:bg-destructive/10 transition-colors mr-2"
       >
@@ -432,7 +457,7 @@ export function PreparedComponentControl({
   return (
     <button
       onClick={() => mutation.mutate(!componente.preparado)}
-      disabled={disabled}
+      disabled={isDisabled}
       aria-label={`Marcar ${componente.descricao} como preparado`}
       className={`inline-flex h-4 w-4 items-center justify-center rounded border transition-colors mr-2 ${
         componente.preparado
@@ -462,6 +487,9 @@ export function ProblemItemControl({
   disabled?: boolean;
 }) {
   const qc = useQueryClient();
+  const { can } = useAuth();
+  const canMarkProblem = can("producao.mark_problem");
+  const isDisabled = disabled || !canMarkProblem;
   const queryKey = productionKeys.ordem(opId);
   const [isOpen, setIsOpen] = React.useState(false);
   const [tipo, setTipo] = React.useState(problemaTipo || "MATERIAL_FALTANTE");
@@ -475,8 +503,12 @@ export function ProblemItemControl({
   }, [isOpen, problemaTipo, problemaDescricao]);
 
   const mutation = useMutation({
-    mutationFn: (params: { possui_problema: boolean; tipo?: string; descricao?: string }) =>
-      ordemProducaoService.registrarProblemaItem(itemId, params),
+    mutationFn: (params: { possui_problema: boolean; tipo?: string; descricao?: string }) => {
+      if (!canMarkProblem) {
+        throw new Error("Você não possui permissão para apontar problemas na produção.");
+      }
+      return ordemProducaoService.registrarProblemaItem(itemId, params);
+    },
     onMutate: async (params) => {
       await qc.cancelQueries({ queryKey });
       const previousOpData = qc.getQueryData(queryKey);
@@ -553,7 +585,7 @@ export function ProblemItemControl({
     return (
       <button
         onClick={() => setIsOpen(true)}
-        disabled={disabled}
+        disabled={isDisabled}
         className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-destructive text-[10px] text-destructive hover:bg-destructive/10 transition-colors"
       >
         ⚠
@@ -575,7 +607,7 @@ export function ProblemItemControl({
     <>
       <button
         onClick={() => setIsOpen(true)}
-        disabled={disabled}
+        disabled={isDisabled}
         className={`inline-flex h-5 w-5 items-center justify-center rounded-full border text-[10px] transition-colors font-medium ${btnClass}`}
       >
         {indicator}

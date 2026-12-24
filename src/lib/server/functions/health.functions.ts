@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import {
+  createAdminSupabaseClient,
   createRequestSupabaseClient,
   isSupabaseAdminConfigured,
 } from "@/lib/server/adapters/supabase/supabase-client.server";
@@ -7,6 +8,32 @@ import { isAuthRequired } from "@/lib/server/auth/auth.context";
 import { resolveServerExecutionContext } from "@/lib/server/auth/auth.middleware";
 import { requireAnyPermission } from "@/lib/server/auth/authorization";
 import { getConfiguredDatabaseProvider } from "@/lib/server/database/database.provider";
+
+/**
+ * Resolve `hasActiveAdmin` para diagnóstico sem gerar falso negativo quando `authenticated`
+ * não tem privilégio `EXECUTE` em `public.has_any_active_admin()`:
+ * 1) Quando `SUPABASE_SERVICE_ROLE_KEY` está configurada, consulta via cliente administrativo;
+ * 2) Caso o resultado seja falso/indisponível ou sem `service_role`, avalia via permissões
+ *    efetivas (`countActiveAdmins() > 0`), contemplando também gestores com papéis personalizados.
+ */
+export async function resolveHealthHasActiveAdmin(deps: {
+  isAdminConfigured: () => boolean;
+  checkViaAdminRpc: () => Promise<boolean | null>;
+  countActiveManagers: () => Promise<number>;
+}): Promise<boolean> {
+  if (deps.isAdminConfigured()) {
+    try {
+      const rpcResult = await deps.checkViaAdminRpc();
+      if (rpcResult === true) {
+        return true;
+      }
+    } catch {
+      // Fallback para contagem por permissões efetivas
+    }
+  }
+
+  return (await deps.countActiveManagers()) > 0;
+}
 
 export interface ArchitectureHealthStatus {
   timestamp: string;
@@ -50,7 +77,15 @@ export const checkSystemArchitectureHealthServerFn = createServerFn({
   const [roles, permissions, hasActiveAdmin] = await Promise.all([
     ctx.repos.roles.list(),
     ctx.repos.permissions.list(),
-    ctx.repos.auth.hasAnyActiveAdmin(),
+    resolveHealthHasActiveAdmin({
+      isAdminConfigured: isSupabaseAdminConfigured,
+      checkViaAdminRpc: async () => {
+        const { data, error } = await createAdminSupabaseClient().rpc("has_any_active_admin");
+        if (error || typeof data !== "boolean") return null;
+        return data;
+      },
+      countActiveManagers: () => ctx.repos.users.countActiveAdmins(),
+    }),
   ]);
 
   const rbacTablesMigrated = roles.length > 0 && !roles[0]!.id.startsWith("seed-role-");

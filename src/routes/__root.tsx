@@ -11,7 +11,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { AuthProvider } from "@/components/auth/AuthContextProvider";
+import { AuthProvider, RouteAccessGuard } from "@/components/auth/AuthContextProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { isStagingEnvironment } from "@/lib/config/app-environment";
 
@@ -135,8 +135,10 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-        <Outlet />
+        <RouteAccessGuard>
+          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+          <Outlet />
+        </RouteAccessGuard>
         <Toaster richColors position="top-right" />
       </AuthProvider>
     </QueryClientProvider>

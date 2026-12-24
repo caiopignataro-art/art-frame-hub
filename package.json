@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "staging:seed": "bun run scripts/staging/seed-staging.ts",
     "staging:reset": "bun run scripts/staging/reset-staging.ts",
-    "test:unit": "bun test tests/fase-a-auth-rbac.test.ts tests/post-redesign-stabilization.test.ts tests/staging-environment.test.ts",
+    "test:unit": "bun test tests/fase-a-auth-rbac.test.ts tests/post-redesign-stabilization.test.ts tests/staging-environment.test.ts tests/auth-rbac-security-matrix.test.ts tests/estoque-reservas.test.ts tests/system-settings.test.ts",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
@@ -74,6 +74,7 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@eslint/js": "^9.32.0",
     "@lovable.dev/vite-tanstack-config": "2.7.6",
     "@types/node": "^22.16.5",

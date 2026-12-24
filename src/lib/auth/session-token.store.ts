@@ -52,6 +52,16 @@ function purgeLegacyBrowserStorage(): void {
   } catch {
     // Ignora indisponibilidade de sessionStorage
   }
+  try {
+    for (let i = window.localStorage.length - 1; i >= 0; i--) {
+      const key = window.localStorage.key(i);
+      if (key && /^sb-.*-auth-token$/i.test(key)) {
+        window.localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Ignora indisponibilidade de localStorage
+  }
 }
 
 export const sessionTokenStore = {

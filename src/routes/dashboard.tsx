@@ -15,6 +15,7 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/erp/PageHeader";
 import { EmptyState } from "@/components/erp/EmptyState";
@@ -35,6 +36,11 @@ export const Route = createFileRoute("/dashboard")({
 });
 
 function DashboardPage() {
+  const { can, canPath } = useAuth();
+  const canViewProdutos = can("produtos.view");
+  const canCreatePedido = can("pedidos.create");
+  const canOpenCalc = canPath("/");
+
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["dashboard"],
     queryFn: dashboardService.load,
@@ -42,6 +48,7 @@ function DashboardPage() {
   const alertasQ = useQuery({
     queryKey: ["alertas-essenciais"],
     queryFn: () => produtosService.listAlertasEssenciais(),
+    enabled: canViewProdutos,
   });
 
   const alertas = alertasQ.data ?? [];
@@ -61,20 +68,26 @@ function DashboardPage() {
         title="Visão Geral do Negócio"
         description="Acompanhamento executivo de faturamento, pedidos, produção e insumos essenciais."
         actions={
-          <>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/">
-                <Calculator className="h-3.5 w-3.5" />
-                Calculadora
-              </Link>
-            </Button>
-            <Button asChild size="sm">
-              <Link to="/pedidos/novo" search={{}}>
-                <Plus className="h-3.5 w-3.5" />
-                Novo pedido
-              </Link>
-            </Button>
-          </>
+          canOpenCalc || canCreatePedido ? (
+            <>
+              {canOpenCalc && (
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/">
+                    <Calculator className="h-3.5 w-3.5" />
+                    Calculadora
+                  </Link>
+                </Button>
+              )}
+              {canCreatePedido && (
+                <Button asChild size="sm">
+                  <Link to="/pedidos/novo" search={{}}>
+                    <Plus className="h-3.5 w-3.5" />
+                    Novo pedido
+                  </Link>
+                </Button>
+              )}
+            </>
+          ) : undefined
         }
       />
 
@@ -250,12 +263,21 @@ function DashboardPage() {
                     </CardTitle>
                     <CardDescription>Insumos essenciais abaixo do mínimo</CardDescription>
                   </div>
-                  <Badge variant={alertas.length > 0 ? "destructive" : "success"}>
-                    {alertas.length > 0 ? `${alertas.length} crítico(s)` : "Regular"}
-                  </Badge>
+                  {canViewProdutos && (
+                    <Badge variant={alertas.length > 0 ? "destructive" : "success"}>
+                      {alertas.length > 0 ? `${alertas.length} crítico(s)` : "Regular"}
+                    </Badge>
+                  )}
                 </CardHeader>
                 <CardContent className="flex flex-1 flex-col justify-between gap-4">
-                  {alertas.length === 0 ? (
+                  {!canViewProdutos ? (
+                    <EmptyState
+                      compact
+                      icon={Package}
+                      title="Visualização restrita"
+                      description="Seu perfil não possui permissão para consultar alertas de produtos essenciais."
+                    />
+                  ) : alertas.length === 0 ? (
                     <EmptyState
                       compact
                       icon={Package}

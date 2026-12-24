@@ -170,10 +170,3 @@ export const OP_STATUS_LABEL: Record<OrdemProducaoStatus, string> = {
   arquivada: "Arquivada",
   cancelada: "Cancelada",
 };
-
-/** Chaves de configuração reconhecidas. */
-export const CONFIG_KEYS = {
-  comprimento_barra_cm: "estoque.comprimento_barra_cm",
-  perda_corte_percentual: "estoque.perda_corte_percentual",
-  estoque_minimo_default: "estoque.estoque_minimo_barras_default",
-} as const;

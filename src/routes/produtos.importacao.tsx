@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import { AlertTriangle, CheckCircle2, FileSpreadsheet, Upload, XCircle } from "lucide-react";
@@ -54,8 +55,14 @@ function ImportacaoPage() {
     queryFn: () => importacoesService.list(20),
   });
 
+  const { can } = useAuth();
+  const canImport = can("produtos.import");
+
   const commitMutation = useMutation({
     mutationFn: async () => {
+      if (!canImport) {
+        throw new Error("Você não possui permissão para importar planilhas de produtos.");
+      }
       if (!parseResult || !fileName) throw new Error("Selecione um arquivo");
       return importacoesService.commit({
         categoria: parseResult.categoria,
@@ -152,12 +159,21 @@ function ImportacaoPage() {
                 if (f) void handleFile(f);
               }}
             />
-            <Button variant="outline" onClick={() => fileInput.current?.click()}>
+            <Button
+              variant="outline"
+              disabled={!canImport}
+              onClick={() => fileInput.current?.click()}
+            >
               <Upload className="h-4 w-4" />
               Selecionar planilha XLSX
             </Button>
             <Button
-              disabled={!parseResult || parseResult.rows.length === 0 || commitMutation.isPending}
+              disabled={
+                !canImport ||
+                !parseResult ||
+                parseResult.rows.length === 0 ||
+                commitMutation.isPending
+              }
               onClick={() => commitMutation.mutate()}
             >
               <FileSpreadsheet className="h-4 w-4" />

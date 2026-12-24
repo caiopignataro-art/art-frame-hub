@@ -181,12 +181,17 @@ export function UsersManagementPanel() {
   const toggleStatusMutation = useMutation({
     mutationFn: ({ id, nextStatus }: { id: string; nextStatus: AppUserStatus }) =>
       usersService.setStatus(id, nextStatus),
-    onSuccess: (updated) => {
-      toast.success(
-        updated.status === "active"
-          ? `Usuário "${updated.name}" reativado.`
-          : `Usuário "${updated.name}" desativado.`,
-      );
+    onSuccess: (res) => {
+      if (res.partial && res.warning) {
+        toast.warning(res.warning);
+        setProvisioningNotice(res.warning);
+      } else {
+        toast.success(
+          res.user.status === "active"
+            ? `Usuário "${res.user.name}" reativado. Será exigida nova autenticação.`
+            : `Usuário "${res.user.name}" desativado e sessões bloqueadas.`,
+        );
+      }
       void qc.invalidateQueries({ queryKey: usersKeys.all });
     },
     onError: (err: Error) => {

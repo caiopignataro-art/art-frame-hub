@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import { toast } from "sonner";
 import { AlertTriangle, Edit, Layers, Plus } from "lucide-react";
 import { PageHeader } from "@/components/erp/PageHeader";
@@ -74,9 +75,17 @@ function EssenciaisPage() {
     [rows],
   );
 
+  const { can } = useAuth();
+  const canCreate = can("produtos.create");
+  const canUpdate = can("produtos.update");
+
   const inlineMutation = useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: Partial<Produto> }) =>
-      produtosService.update(id, patch),
+    mutationFn: ({ id, patch }: { id: string; patch: Partial<Produto> }) => {
+      if (!canUpdate) {
+        throw new Error("Você não possui permissão para editar produtos.");
+      }
+      return produtosService.update(id, patch);
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["produtos"] });
       qc.invalidateQueries({ queryKey: ["alertas-essenciais"] });
@@ -85,6 +94,7 @@ function EssenciaisPage() {
   });
 
   const openCriar = () => {
+    if (!canCreate) return;
     setEditing(null);
     setCriando(true);
   };
@@ -95,10 +105,12 @@ function EssenciaisPage() {
         title="Produtos Essenciais"
         description="Cadastro de Proteção Frontal, Fundo, Impressão, Chassi e Serviços com código automático de 4 dígitos."
         actions={
-          <Button size="sm" onClick={openCriar}>
-            <Plus className="h-4 w-4" />
-            Novo {PRODUTO_TIPO_LABEL[tab].toLowerCase()}
-          </Button>
+          canCreate ? (
+            <Button size="sm" onClick={openCriar}>
+              <Plus className="h-4 w-4" />
+              Novo {PRODUTO_TIPO_LABEL[tab].toLowerCase()}
+            </Button>
+          ) : undefined
         }
       />
 
@@ -184,10 +196,12 @@ function EssenciaisPage() {
                     title={`Nenhum item em ${PRODUTO_TIPO_LABEL[tab]}`}
                     description="Cadastre itens essenciais para disponibilizá-los imediatamente na calculadora de orçamento."
                     action={
-                      <Button size="sm" onClick={openCriar}>
-                        <Plus className="h-4 w-4" />
-                        Novo produto
-                      </Button>
+                      canCreate ? (
+                        <Button size="sm" onClick={openCriar}>
+                          <Plus className="h-4 w-4" />
+                          Novo produto
+                        </Button>
+                      ) : undefined
                     }
                   />
                 </TableCell>
@@ -240,10 +254,14 @@ function EssenciaisPage() {
                       </TableCell>
                     )}
                     <TableCell className="text-right font-mono text-xs tabular-nums">
-                      <InlineNumber
-                        value={Number(p.estoque)}
-                        onSave={(v) => inlineMutation.mutate({ id: p.id, patch: { estoque: v } })}
-                      />
+                      {canUpdate ? (
+                        <InlineNumber
+                          value={Number(p.estoque)}
+                          onSave={(v) => inlineMutation.mutate({ id: p.id, patch: { estoque: v } })}
+                        />
+                      ) : (
+                        Number(p.estoque)
+                      )}
                     </TableCell>
                     <TableCell className="text-right font-mono text-xs tabular-nums text-muted-foreground">
                       {Number(p.estoque_minimo ?? 0)}
@@ -254,24 +272,27 @@ function EssenciaisPage() {
                     <TableCell>
                       <Switch
                         checked={p.ativo}
+                        disabled={!canUpdate}
                         onCheckedChange={(v) =>
                           inlineMutation.mutate({ id: p.id, patch: { ativo: v } })
                         }
                       />
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-xs"
-                        onClick={() => {
-                          setCriando(false);
-                          setEditing(p);
-                        }}
-                      >
-                        <Edit className="mr-1 h-3.5 w-3.5" />
-                        Editar
-                      </Button>
+                      {canUpdate && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => {
+                            setCriando(false);
+                            setEditing(p);
+                          }}
+                        >
+                          <Edit className="mr-1 h-3.5 w-3.5" />
+                          Editar
+                        </Button>
+                      )}
                     </TableCell>
                   </TableRow>
                 );

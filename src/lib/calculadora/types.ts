@@ -30,8 +30,11 @@ export interface CalcInput {
   observacoes?: string;
   /** Fotos do pedido (data URLs já comprimidas). */
   imagens?: string[];
-  /** Comprimento de cada barra de moldura (cm). Default 270. */
+  /** Comprimento de cada barra de moldura (cm). Padrão: catálogo de predefinições. */
   barra_cm?: number;
+  /** Chapa de passe-partout (cm). Padrão: catálogo de predefinições. */
+  chapa_largura_cm?: number;
+  chapa_altura_cm?: number;
 }
 
 export type MaterialOrigem =

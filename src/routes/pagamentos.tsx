@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import { toast } from "sonner";
 import { CheckCircle2, Clock, CreditCard, Plus, Receipt } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
@@ -70,21 +71,28 @@ function PagamentosPage() {
   const [formaFilter, setFormaFilter] = useState<FormaPagamento | "todas">("todas");
   const [selectedPedidoId, setSelectedPedidoId] = useState<string | null>(null);
 
+  const { canAny } = useAuth();
+  const canCreatePagamento = canAny(["pagamentos.create", "pagamentos.manage"]);
+
   const pedidos = useQuery({
     queryKey: ["pedidos"],
     queryFn: () => pedidosService.list(),
-    enabled: open,
+    enabled: open && canCreatePagamento,
   });
 
   const criar = useMutation({
-    mutationFn: () =>
-      pagamentosService.create({
+    mutationFn: () => {
+      if (!canCreatePagamento) {
+        throw new Error("Você não possui permissão para registrar pagamentos.");
+      }
+      return pagamentosService.create({
         pedido_id: pedidoId,
         valor: Number(valor.replace(",", ".")),
         forma_pagamento: forma,
         status,
         data_pagamento: status === "pago" ? new Date().toISOString() : null,
-      }),
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["pagamentos"] });
       toast.success("Pagamento registrado");
@@ -126,14 +134,15 @@ function PagamentosPage() {
         title="Pagamentos e Recebíveis"
         description="Controle financeiro de sinais, quitações, parcelas e situação de pagamento por pedido."
         actions={
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-              <Button size="sm">
-                <Plus className="h-4 w-4" />
-                Registrar pagamento
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
+          canCreatePagamento ? (
+            <Dialog open={open} onOpenChange={setOpen}>
+              <DialogTrigger asChild>
+                <Button size="sm">
+                  <Plus className="h-4 w-4" />
+                  Registrar pagamento
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
               <DialogHeader>
                 <DialogTitle>Registrar pagamento</DialogTitle>
               </DialogHeader>
@@ -207,6 +216,7 @@ function PagamentosPage() {
               </DialogFooter>
             </DialogContent>
           </Dialog>
+          ) : undefined
         }
       />
 

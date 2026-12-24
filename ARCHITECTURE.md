@@ -99,6 +99,9 @@ src/
 │   ├── auth/
 │   │   ├── permission.guard.ts     # Helpers de autorização client-side para UX (nunca substituem o backend)
 │   │   └── session-token.store.ts  # Token store volátil em RAM (sem sessionStorage/localStorage e sem refreshToken)
+│   ├── config/
+│   │   ├── app-environment.ts      # Ambiente (production/staging/development)
+│   │   └── system-settings.ts      # Catálogo único de predefinições (chave, padrão, limites)
 │   ├── services/                   # Camada de serviços consumida pelo TanStack Query
 │   │   ├── auth.service.ts
 │   │   ├── users.service.ts

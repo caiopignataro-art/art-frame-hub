@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Calendar, Eye, Pencil, Plus, ShoppingBag } from "lucide-react";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import { PageHeader } from "@/components/erp/PageHeader";
 import { PageToolbar } from "@/components/erp/PageToolbar";
 import { EmptyState } from "@/components/erp/EmptyState";
@@ -47,6 +48,10 @@ const STATUS_TABS: { value: PedidoStatus | "todos"; label: string }[] = [
 ];
 
 function PedidosPage() {
+  const { can } = useAuth();
+  const canCreate = can("pedidos.create");
+  const canUpdate = can("pedidos.update");
+
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["pedidos"],
     queryFn: () => pedidosService.list(),
@@ -94,12 +99,14 @@ function PedidosPage() {
           ) : undefined
         }
         actions={
-          <Button asChild size="sm">
-            <Link to="/pedidos/novo" search={{}}>
-              <Plus className="h-4 w-4" />
-              Novo pedido
-            </Link>
-          </Button>
+          canCreate ? (
+            <Button asChild size="sm">
+              <Link to="/pedidos/novo" search={{}}>
+                <Plus className="h-4 w-4" />
+                Novo pedido
+              </Link>
+            </Button>
+          ) : undefined
         }
       />
 
@@ -223,11 +230,13 @@ function PedidosPage() {
                       >
                         <Eye className="h-3.5 w-3.5" />
                       </Button>
-                      <Button asChild size="icon" variant="ghost" title="Editar pedido">
-                        <Link to="/pedidos/novo" search={{ id: p.id }}>
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Link>
-                      </Button>
+                      {canUpdate && (
+                        <Button asChild size="icon" variant="ghost" title="Editar pedido">
+                          <Link to="/pedidos/novo" search={{ id: p.id }}>
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Link>
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -241,12 +250,14 @@ function PedidosPage() {
                     title="Nenhum pedido encontrado"
                     description="Crie um novo pedido ou ajuste os filtros de status e busca."
                     action={
-                      <Button asChild size="sm">
-                        <Link to="/pedidos/novo" search={{}}>
-                          <Plus className="h-4 w-4" />
-                          Novo pedido
-                        </Link>
-                      </Button>
+                      canCreate ? (
+                        <Button asChild size="sm">
+                          <Link to="/pedidos/novo" search={{}}>
+                            <Plus className="h-4 w-4" />
+                            Novo pedido
+                          </Link>
+                        </Button>
+                      ) : undefined
                     }
                   />
                 </TableCell>

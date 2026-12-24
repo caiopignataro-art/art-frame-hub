@@ -104,7 +104,11 @@ export function ProdutoEditDialog({ produto, criandoTipo, open, onOpenChange }: 
         unidade_estoque: produto.unidade_estoque ?? "m2",
         estoque: String(produto.estoque ?? 0),
         estoque_ideal: String(produto.estoque_ideal ?? 0),
-        estoque_minimo: String(produto.estoque_minimo ?? 0),
+        estoque_minimo: String(
+          (produto.tipo === "perfil_moldura"
+            ? produto.estoque_minimo_barras
+            : produto.estoque_minimo) ?? 0,
+        ),
         fornecedor: produto.fornecedor ?? "",
         chapa_largura_cm: produto.chapa_largura_cm != null ? String(produto.chapa_largura_cm) : "",
         chapa_altura_cm: produto.chapa_altura_cm != null ? String(produto.chapa_altura_cm) : "",
@@ -148,7 +152,10 @@ export function ProdutoEditDialog({ produto, criandoTipo, open, onOpenChange }: 
         unidade_estoque: form.unidade_estoque || null,
         estoque: Number(form.estoque) || 0,
         estoque_ideal: Number(form.estoque_ideal) || 0,
-        estoque_minimo: Number(form.estoque_minimo) || 0,
+        // Perfis de moldura são controlados em barras (alertas do módulo Estoque)
+        ...(isPerfil
+          ? { estoque_minimo_barras: Math.max(0, Number(form.estoque_minimo) || 0) }
+          : { estoque_minimo: Number(form.estoque_minimo) || 0 }),
         fornecedor: form.fornecedor || null,
         chapa_largura_cm: num(form.chapa_largura_cm),
         chapa_altura_cm: num(form.chapa_altura_cm),
@@ -172,6 +179,7 @@ export function ProdutoEditDialog({ produto, criandoTipo, open, onOpenChange }: 
       toast.success(criando ? "Produto cadastrado" : "Produto atualizado");
       qc.invalidateQueries({ queryKey: ["produtos"] });
       qc.invalidateQueries({ queryKey: ["alertas-essenciais"] });
+      qc.invalidateQueries({ queryKey: ["estoque"] });
       onOpenChange(false);
     },
     onError: (err) => toast.error(`Erro ao salvar: ${(err as Error).message}`),
@@ -272,7 +280,7 @@ export function ProdutoEditDialog({ produto, criandoTipo, open, onOpenChange }: 
               onChange={(e) => setForm({ ...form, estoque_ideal: e.target.value })} />
           </div>
           <div className="space-y-1">
-            <Label>Estoque mínimo</Label>
+            <Label>{isPerfil ? "Estoque mínimo (barras, 0 = usar padrão)" : "Estoque mínimo"}</Label>
             <Input type="number" step="0.001" value={form.estoque_minimo}
               onChange={(e) => setForm({ ...form, estoque_minimo: e.target.value })} />
           </div>

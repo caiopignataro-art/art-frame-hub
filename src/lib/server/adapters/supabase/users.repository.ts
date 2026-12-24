@@ -13,8 +13,97 @@ import type {
 import type { Role } from "@/types/permissions";
 import { isMissingTableError } from "./permissions.repository";
 
+export function hasUserManagementPermissions(permissions: readonly string[]): boolean {
+  return (
+    permissions.includes("usuarios.deactivate") && permissions.includes("usuarios.update")
+  );
+}
+
+/**
+ * Valida regras de proteção contra autodesativação, autorremoção de gestão de usuários
+ * e remoção/desativação do último gestor ativo, avaliando exclusivamente permissões efetivas
+ * (inclusive para papéis personalizados e múltiplos papéis N:N).
+ */
+export function assertUserManagerProtection(params: {
+  targetUser: Pick<AppUserWithDetails, "id" | "status" | "permissions">;
+  actorUserId?: string | null;
+  nextStatus?: AppUserStatus;
+  nextEffectivePermissions?: readonly string[];
+  remainingActiveManagersCount: number;
+}): void {
+  const { targetUser, actorUserId, nextStatus, nextEffectivePermissions } = params;
+  const isCurrentlyManager = hasUserManagementPermissions(targetUser.permissions);
+  const willDeactivate = nextStatus !== undefined && nextStatus !== "active";
+  const willKeepManager =
+    nextEffectivePermissions !== undefined
+      ? hasUserManagementPermissions(nextEffectivePermissions)
+      : isCurrentlyManager;
+
+  if (actorUserId && actorUserId === targetUser.id) {
+    if (willDeactivate) {
+      throw new ValidationError("Você não pode desativar ou suspender sua própria conta.");
+    }
+    if (isCurrentlyManager && !willKeepManager) {
+      throw new ValidationError(
+        "Você não pode remover suas próprias permissões administrativas de gestão de usuários.",
+      );
+    }
+  }
+
+  if (
+    isCurrentlyManager &&
+    targetUser.status === "active" &&
+    (willDeactivate || !willKeepManager) &&
+    params.remainingActiveManagersCount === 0
+  ) {
+    throw new ValidationError(
+      "Operação bloqueada: não é permitido remover ou desativar o último usuário ativo com permissões administrativas de gestão de usuários.",
+    );
+  }
+}
+
 export class SupabaseUsersRepository implements UsersRepository {
   constructor(private readonly client: SupabaseClient) {}
+
+  private async getEffectivePermissionsForRoleIds(roleIds: readonly string[]): Promise<string[]> {
+    const uniqueRoleIds = Array.from(new Set(roleIds.filter(Boolean)));
+    if (uniqueRoleIds.length === 0) return [];
+
+    const { data: activeRolesData, error: rolesErr } = await this.client
+      .from("roles")
+      .select("id")
+      .in("id", uniqueRoleIds)
+      .eq("active", true);
+
+    if (rolesErr) {
+      throw mapSupabaseError(rolesErr, "Erro ao verificar perfis ativos para atribuição.");
+    }
+
+    const activeRoleIds = (activeRolesData ?? []).map((r) => String((r as { id: string }).id));
+    if (activeRoleIds.length === 0) return [];
+
+    const { data: rpData, error: rpErr } = await this.client
+      .from("role_permissions")
+      .select("permission:permissions(code)")
+      .in("role_id", activeRoleIds);
+
+    if (rpErr) {
+      throw mapSupabaseError(rpErr, "Erro ao carregar permissões efetivas dos perfis.");
+    }
+
+    const permSet = new Set<string>();
+    for (const row of rpData ?? []) {
+      const perm = (row as { permission?: { code: string } | { code: string }[] | null })
+        .permission;
+      if (Array.isArray(perm)) {
+        for (const p of perm) if (p?.code) permSet.add(p.code);
+      } else if (perm?.code) {
+        permSet.add(perm.code);
+      }
+    }
+
+    return Array.from(permSet);
+  }
 
   async list(filter?: UsersListFilter): Promise<AppUserWithDetails[]> {
     const { data: usersData, error: usersErr } = await this.client
@@ -147,7 +236,7 @@ export class SupabaseUsersRepository implements UsersRepository {
       (u) =>
         u.id !== excludeUserId &&
         u.status === "active" &&
-        u.roles.some((r) => r.code === "admin" && r.active !== false),
+        hasUserManagementPermissions(u.permissions),
     ).length;
   }
 
@@ -219,44 +308,22 @@ export class SupabaseUsersRepository implements UsersRepository {
       throw new NotFoundError("Usuário não encontrado.");
     }
 
-    const isCurrentlyAdmin = current.roles.some((r) => r.code === "admin" && r.active !== false);
-    const willDeactivate = input.status !== undefined && input.status !== "active";
+    const nextEffectivePermissions =
+      input.roleIds !== undefined
+        ? await this.getEffectivePermissionsForRoleIds(input.roleIds)
+        : undefined;
+    const remainingManagers =
+      hasUserManagementPermissions(current.permissions) && current.status === "active"
+        ? await this.countActiveAdmins(id)
+        : 1;
 
-    // Se estiver alterando roles, verificar se continuará sendo admin
-    let willKeepAdmin = isCurrentlyAdmin;
-    if (input.roleIds !== undefined && isCurrentlyAdmin) {
-      const { data: adminRole } = await this.client
-        .from("roles")
-        .select("id")
-        .eq("code", "admin")
-        .maybeSingle();
-      const adminRoleId = (adminRole as { id?: string } | null)?.id;
-      if (adminRoleId && !input.roleIds.includes(adminRoleId)) {
-        willKeepAdmin = false;
-      }
-    }
-
-    // Regra 1: Impedir auto-desativação ou remoção do próprio perfil admin
-    if (actorUserId && actorUserId === id) {
-      if (willDeactivate) {
-        throw new ValidationError("Você não pode desativar ou suspender sua própria conta.");
-      }
-      if (isCurrentlyAdmin && !willKeepAdmin) {
-        throw new ValidationError(
-          "Você não pode remover o perfil de Administrador da sua própria conta.",
-        );
-      }
-    }
-
-    // Regra 2: Impedir remoção ou desativação do último administrador ativo
-    if (isCurrentlyAdmin && current.status === "active" && (willDeactivate || !willKeepAdmin)) {
-      const remainingAdmins = await this.countActiveAdmins(id);
-      if (remainingAdmins === 0) {
-        throw new ValidationError(
-          "Operação bloqueada: não é permitido remover ou desativar o último administrador ativo do sistema.",
-        );
-      }
-    }
+    assertUserManagerProtection({
+      targetUser: current,
+      actorUserId,
+      nextStatus: input.status,
+      nextEffectivePermissions,
+      remainingActiveManagersCount: remainingManagers,
+    });
 
     const patch: Record<string, unknown> = {};
     if (input.name !== undefined) {
@@ -327,33 +394,18 @@ export class SupabaseUsersRepository implements UsersRepository {
     }
 
     const uniqueRoleIds = Array.from(new Set(roleIds.filter(Boolean)));
-    const isCurrentlyAdmin = current.roles.some((r) => r.code === "admin" && r.active !== false);
+    const nextEffectivePermissions = await this.getEffectivePermissionsForRoleIds(uniqueRoleIds);
+    const remainingManagers =
+      hasUserManagementPermissions(current.permissions) && current.status === "active"
+        ? await this.countActiveAdmins(userId)
+        : 1;
 
-    if (isCurrentlyAdmin) {
-      const { data: adminRole } = await this.client
-        .from("roles")
-        .select("id")
-        .eq("code", "admin")
-        .maybeSingle();
-      const adminRoleId = (adminRole as { id?: string } | null)?.id;
-      const losingAdmin = adminRoleId ? !uniqueRoleIds.includes(adminRoleId) : false;
-
-      if (losingAdmin) {
-        if (actorUserId && actorUserId === userId) {
-          throw new ValidationError(
-            "Você não pode remover o perfil de Administrador da sua própria conta.",
-          );
-        }
-        if (current.status === "active") {
-          const remainingAdmins = await this.countActiveAdmins(userId);
-          if (remainingAdmins === 0) {
-            throw new ValidationError(
-              "Operação bloqueada: não é permitido remover o perfil do último administrador ativo.",
-            );
-          }
-        }
-      }
-    }
+    assertUserManagerProtection({
+      targetUser: current,
+      actorUserId,
+      nextEffectivePermissions,
+      remainingActiveManagersCount: remainingManagers,
+    });
 
     const { error: delErr } = await this.client.from("user_roles").delete().eq("user_id", userId);
     if (delErr) {

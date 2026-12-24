@@ -18,8 +18,14 @@ import { SupabaseUsersRepository } from "./users.repository";
 
 const FORBIDDEN_METADATA_KEYS = new Set([
   "password",
+  "newpassword",
+  "new_password",
+  "confirmpassword",
+  "confirm_password",
   "senha",
   "token",
+  "tokenhash",
+  "token_hash",
   "access_token",
   "refresh_token",
   "accesstoken",
@@ -223,6 +229,7 @@ export class SupabaseAuthRepository implements AuthRepository {
         "LOGIN_FAILED",
         "LOGOUT",
         "PASSWORD_RESET_REQUESTED",
+        "PASSWORD_RESET_COMPLETED",
         "UNAUTHORIZED_ACCESS",
         "FIRST_ADMIN_PROVISIONED",
         "USER_INVITED",

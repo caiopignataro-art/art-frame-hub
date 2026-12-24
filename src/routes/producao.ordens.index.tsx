@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Archive, ClipboardList, MoreHorizontal, Trash2 } from "lucide-react";
@@ -82,8 +83,17 @@ function OrdensProducaoPage() {
     refetchOnWindowFocus: false,
   });
 
+  const { can } = useAuth();
+  const canArchiveOp = can("producao.archive_order");
+  const canCancelOp = can("producao.cancel_order");
+
   const arquivarMutation = useMutation({
-    mutationFn: (id: string) => ordemProducaoService.arquivar(id),
+    mutationFn: (id: string) => {
+      if (!canArchiveOp) {
+        throw new Error("Você não possui permissão para arquivar Ordens de Produção.");
+      }
+      return ordemProducaoService.arquivar(id);
+    },
     onSuccess: (_, id) => {
       toast.success("Ordem de Produção arquivada com sucesso.");
       productionCache.invalidateAfterOPStatusChanged(queryClient, id);
@@ -96,7 +106,12 @@ function OrdensProducaoPage() {
   });
 
   const cancelarMutation = useMutation({
-    mutationFn: (id: string) => ordemProducaoService.cancelar(id),
+    mutationFn: (id: string) => {
+      if (!canCancelOp) {
+        throw new Error("Você não possui permissão para cancelar Ordens de Produção.");
+      }
+      return ordemProducaoService.cancelar(id);
+    },
     onSuccess: (_, id) => {
       toast.success("Ordem de Produção cancelada com sucesso.");
       productionCache.invalidateAfterOPCancelled(queryClient, id);
@@ -266,7 +281,9 @@ function OrdensProducaoPage() {
                       </Link>
                     </TableCell>
                     <TableCell className="text-right">
-                      {op.status !== "cancelada" && op.status !== "arquivada" ? (
+                      {op.status !== "cancelada" &&
+                      op.status !== "arquivada" &&
+                      (canArchiveOp || canCancelOp) ? (
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon" className="h-7 w-7">
@@ -275,31 +292,35 @@ function OrdensProducaoPage() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                              onClick={() =>
-                                setConfirmAction({
-                                  type: "arquivar",
-                                  opId: op.id,
-                                  opNumero: op.numero,
-                                })
-                              }
-                            >
-                              <Archive className="mr-2 h-4 w-4" />
-                              Arquivar
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className="text-destructive focus:text-destructive"
-                              onClick={() =>
-                                setConfirmAction({
-                                  type: "cancelar",
-                                  opId: op.id,
-                                  opNumero: op.numero,
-                                })
-                              }
-                            >
-                              <Trash2 className="mr-2 h-4 w-4" />
-                              Cancelar OP
-                            </DropdownMenuItem>
+                            {canArchiveOp && (
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  setConfirmAction({
+                                    type: "arquivar",
+                                    opId: op.id,
+                                    opNumero: op.numero,
+                                  })
+                                }
+                              >
+                                <Archive className="mr-2 h-4 w-4" />
+                                Arquivar
+                              </DropdownMenuItem>
+                            )}
+                            {canCancelOp && (
+                              <DropdownMenuItem
+                                className="text-destructive focus:text-destructive"
+                                onClick={() =>
+                                  setConfirmAction({
+                                    type: "cancelar",
+                                    opId: op.id,
+                                    opNumero: op.numero,
+                                  })
+                                }
+                              >
+                                <Trash2 className="mr-2 h-4 w-4" />
+                                Cancelar OP
+                              </DropdownMenuItem>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       ) : (

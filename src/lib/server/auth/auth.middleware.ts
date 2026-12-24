@@ -4,6 +4,7 @@ import { supabaseServerAuthAdapter } from "@/lib/server/adapters/supabase/auth.a
 import { getDatabaseRepositories } from "@/lib/server/database/database.provider";
 import { ForbiddenError } from "@/lib/server/errors/app-error";
 import {
+  clearAuthSessionCookies,
   createEmptyAuthContext,
   extractRequestTokens,
   type ServerExecutionContext,
@@ -93,6 +94,16 @@ export async function resolveServerExecutionContext(options?: {
       ip_address: ipAddress,
       user_agent: userAgent,
     });
+    clearAuthSessionCookies();
+    if (options?.allowAnonymous) {
+      const emptyAuth = createEmptyAuthContext({ ipAddress, userAgent });
+      return {
+        auth: emptyAuth,
+        accessToken: null,
+        refreshToken: null,
+        repos: getDatabaseRepositories({ accessToken: null, auth: emptyAuth }),
+      };
+    }
     throw new ForbiddenError(
       "Sua conta de usuário está desativada ou suspensa. Entre em contato com o administrador.",
     );
@@ -102,42 +113,49 @@ export async function resolveServerExecutionContext(options?: {
   const hasLinkedIdentity = internalUser.identities.some(
     (id) => id.provider === identity.provider && id.provider_subject === identity.providerSubject,
   );
-    if (
-      (!hasLinkedIdentity || internalUser.status === "invited") &&
-      identity.emailVerified === true
-    ) {
-      try {
-        await repos.auth.linkAndTouchIdentity({
-          appUserId: internalUser.id,
-          provider: identity.provider,
-          providerSubject: identity.providerSubject,
-          selfService: true,
-        });
-      } catch {
-        // Caso a tabela ainda não tenha sido migrada ou RLS restrinja, segue leitura
-      }
-    }
-
-    const activeRoles = internalUser.roles.filter((r) => r.active !== false).map((r) => r.code);
-
-    return {
-      auth: {
-        userId: internalUser.id,
+  let effectiveStatus = internalUser.status;
+  if (
+    (!hasLinkedIdentity || internalUser.status === "invited") &&
+    identity.emailVerified === true
+  ) {
+    try {
+      await repos.auth.linkAndTouchIdentity({
+        appUserId: internalUser.id,
+        provider: identity.provider,
         providerSubject: identity.providerSubject,
-        email: internalUser.email,
-        name: internalUser.name,
-        status: internalUser.status === "invited" ? "active" : internalUser.status,
-        isAuthenticated: true,
-        isActive: true,
-        roles: activeRoles,
-        permissions: internalUser.permissions,
-        ipAddress,
-        userAgent,
-      },
-      accessToken,
-      refreshToken,
-      repos,
-    };
+        selfService: true,
+      });
+      if (effectiveStatus === "invited") {
+        effectiveStatus = "active";
+      }
+    } catch {
+      // Mantém status original (ex.: `invited` permanece inativo se o vínculo não concluir)
+    }
+  }
+
+  const isActiveUser = effectiveStatus === "active";
+  const activeRoles = isActiveUser
+    ? internalUser.roles.filter((r) => r.active !== false).map((r) => r.code)
+    : [];
+
+  return {
+    auth: {
+      userId: internalUser.id,
+      providerSubject: identity.providerSubject,
+      email: internalUser.email,
+      name: internalUser.name,
+      status: effectiveStatus,
+      isAuthenticated: true,
+      isActive: isActiveUser,
+      roles: activeRoles,
+      permissions: isActiveUser ? internalUser.permissions : [],
+      ipAddress,
+      userAgent,
+    },
+    accessToken,
+    refreshToken,
+    repos,
+  };
   }
 
   /**

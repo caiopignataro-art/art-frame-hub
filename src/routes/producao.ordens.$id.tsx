@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -68,8 +69,18 @@ function DetalheOrdemProducaoPage() {
     refetchOnWindowFocus: false,
   });
 
+  const { can } = useAuth();
+  const canCompleteOp = can("producao.complete_order");
+  const canArchiveOp = can("producao.archive_order");
+  const canCancelOp = can("producao.cancel_order");
+
   const concluirOp = useMutation({
-    mutationFn: () => ordemProducaoService.concluir(id),
+    mutationFn: () => {
+      if (!canCompleteOp) {
+        throw new Error("Você não possui permissão para concluir Ordens de Produção.");
+      }
+      return ordemProducaoService.concluir(id);
+    },
     onSuccess: () => {
       toast.success("Ordem de Produção concluída!");
       productionCache.invalidateAfterOPStatusChanged(qc, id);
@@ -82,7 +93,12 @@ function DetalheOrdemProducaoPage() {
   });
 
   const arquivarOp = useMutation({
-    mutationFn: () => ordemProducaoService.arquivar(id),
+    mutationFn: () => {
+      if (!canArchiveOp) {
+        throw new Error("Você não possui permissão para arquivar Ordens de Produção.");
+      }
+      return ordemProducaoService.arquivar(id);
+    },
     onSuccess: () => {
       toast.success("Ordem de Produção arquivada com sucesso!");
       productionCache.invalidateAfterOPStatusChanged(qc, id);
@@ -96,7 +112,12 @@ function DetalheOrdemProducaoPage() {
   });
 
   const cancelarOp = useMutation({
-    mutationFn: () => ordemProducaoService.cancelar(id),
+    mutationFn: () => {
+      if (!canCancelOp) {
+        throw new Error("Você não possui permissão para cancelar Ordens de Produção.");
+      }
+      return ordemProducaoService.cancelar(id);
+    },
     onSuccess: () => {
       toast.success("Ordem de Produção cancelada com sucesso!");
       productionCache.invalidateAfterOPCancelled(qc, id);
@@ -236,31 +257,35 @@ function DetalheOrdemProducaoPage() {
 
         {op.status !== "cancelada" && op.status !== "arquivada" && (
           <div className="flex flex-wrap items-center gap-2">
-            {op.status === "aberta" && (
+            {op.status === "aberta" && canCompleteOp && (
               <Button size="sm" onClick={() => setConfirmAction("concluir")} disabled={isPending}>
                 <CheckCircle2 className="h-4 w-4" />
                 Concluir OP
               </Button>
             )}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setConfirmAction("arquivar")}
-              disabled={isPending}
-            >
-              <Archive className="h-4 w-4" />
-              Arquivar
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="text-destructive hover:text-destructive"
-              onClick={() => setConfirmAction("cancelar")}
-              disabled={isPending}
-            >
-              <Trash2 className="h-4 w-4" />
-              Cancelar OP
-            </Button>
+            {canArchiveOp && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setConfirmAction("arquivar")}
+                disabled={isPending}
+              >
+                <Archive className="h-4 w-4" />
+                Arquivar
+              </Button>
+            )}
+            {canCancelOp && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-destructive hover:text-destructive"
+                onClick={() => setConfirmAction("cancelar")}
+                disabled={isPending}
+              >
+                <Trash2 className="h-4 w-4" />
+                Cancelar OP
+              </Button>
+            )}
           </div>
         )}
       </div>

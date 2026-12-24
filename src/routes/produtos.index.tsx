@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import { toast } from "sonner";
 import { ArrowUpDown, Download, Edit, Package, Wand2 } from "lucide-react";
 import * as XLSX from "xlsx";
@@ -129,9 +130,17 @@ function ProdutosPage() {
     setSelected(next);
   };
 
+  const { can } = useAuth();
+  const canUpdate = can("produtos.update");
+  const canBulkUpdate = can("produtos.bulk_update");
+
   const inlineMutation = useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: Partial<Produto> }) =>
-      produtosService.update(id, patch),
+    mutationFn: ({ id, patch }: { id: string; patch: Partial<Produto> }) => {
+      if (!canUpdate) {
+        throw new Error("Você não possui permissão para editar produtos.");
+      }
+      return produtosService.update(id, patch);
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["produtos"] }),
     onError: (err) => toast.error(`Erro: ${(err as Error).message}`),
   });
@@ -205,10 +214,12 @@ function ProdutosPage() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button size="sm" onClick={() => setBulkOpen(true)}>
-              <Wand2 className="h-3.5 w-3.5" />
-              Atualização em massa
-            </Button>
+            {canBulkUpdate && (
+              <Button size="sm" onClick={() => setBulkOpen(true)}>
+                <Wand2 className="h-3.5 w-3.5" />
+                Atualização em massa
+              </Button>
+            )}
           </>
         }
       />
@@ -371,36 +382,47 @@ function ProdutosPage() {
                     {formatBRL(p.preco_custo)}
                   </TableCell>
                   <TableCell className="text-right font-mono text-xs font-medium tabular-nums">
-                    <InlineNumber
-                      value={Number(p.preco_venda)}
-                      onSave={(v) => inlineMutation.mutate({ id: p.id, patch: { preco_venda: v } })}
-                      format={formatBRL}
-                    />
+                    {canUpdate ? (
+                      <InlineNumber
+                        value={Number(p.preco_venda)}
+                        onSave={(v) => inlineMutation.mutate({ id: p.id, patch: { preco_venda: v } })}
+                        format={formatBRL}
+                      />
+                    ) : (
+                      formatBRL(p.preco_venda)
+                    )}
                   </TableCell>
                   <TableCell className="text-right font-mono text-xs tabular-nums">
-                    <InlineNumber
-                      value={Number(p.estoque)}
-                      onSave={(v) => inlineMutation.mutate({ id: p.id, patch: { estoque: v } })}
-                    />
+                    {canUpdate ? (
+                      <InlineNumber
+                        value={Number(p.estoque)}
+                        onSave={(v) => inlineMutation.mutate({ id: p.id, patch: { estoque: v } })}
+                      />
+                    ) : (
+                      Number(p.estoque)
+                    )}
                   </TableCell>
                   <TableCell>
                     <Switch
                       checked={p.ativo}
+                      disabled={!canUpdate}
                       onCheckedChange={(v) =>
                         inlineMutation.mutate({ id: p.id, patch: { ativo: v } })
                       }
                     />
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2 text-xs"
-                      onClick={() => setEditing(p)}
-                    >
-                      <Edit className="mr-1 h-3.5 w-3.5" />
-                      Editar
-                    </Button>
+                    {canUpdate && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => setEditing(p)}
+                      >
+                        <Edit className="mr-1 h-3.5 w-3.5" />
+                        Editar
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}

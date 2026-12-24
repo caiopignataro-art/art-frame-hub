@@ -75,6 +75,7 @@ export type AuthAuditEventType =
   | "LOGIN_FAILED"
   | "LOGOUT"
   | "PASSWORD_RESET_REQUESTED"
+  | "PASSWORD_RESET_COMPLETED"
   | "SESSION_REFRESHED"
   | "USER_CREATED"
   | "USER_UPDATED"
@@ -93,6 +94,7 @@ export const AUTH_AUDIT_EVENT_LABELS: Record<AuthAuditEventType, string> = {
   LOGIN_FAILED: "Tentativa de login malsucedida",
   LOGOUT: "Logout realizado",
   PASSWORD_RESET_REQUESTED: "Recuperação de senha solicitada",
+  PASSWORD_RESET_COMPLETED: "Senha redefinida com sucesso",
   SESSION_REFRESHED: "Sessão renovada",
   USER_CREATED: "Usuário criado",
   USER_UPDATED: "Usuário atualizado",

@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Calendar, Search, X } from "lucide-react";
@@ -178,8 +179,27 @@ function ProducaoIndexPage() {
     });
   };
 
+  const { can, canAny } = useAuth();
+  const canArchivePedidos = can("pedidos.archive");
+  const canCompleteOrder = canAny(["producao.complete_order", "pedidos.update"]);
+  const canReopenPedidos = can("pedidos.reopen");
+  const canCreateOrder = canAny(["producao.create_order", "producao.create"]);
+  const canCancelPedidos = can("pedidos.cancel");
+
+  const canRunColumnAction = (actionKey: string): boolean => {
+    if (actionKey === "arquivar") return canArchivePedidos;
+    if (actionKey === "finalizar") return canCompleteOrder;
+    if (actionKey === "voltar_aprovado") return canReopenPedidos;
+    if (actionKey === "produzir") return canCreateOrder;
+    if (actionKey === "voltar_orcamento") return canCancelPedidos;
+    return false;
+  };
+
   const arquivarLote = useMutation({
     mutationFn: async (ids: string[]) => {
+      if (!canArchivePedidos) {
+        throw new Error("Você não possui permissão para arquivar pedidos.");
+      }
       const validos = ids.filter((id) => statusPorId.get(id) === "orcamento");
       const descartados = ids.length - validos.length;
       if (descartados > 0) {
@@ -200,6 +220,9 @@ function ProducaoIndexPage() {
 
   const finalizarLote = useMutation({
     mutationFn: async (ids: string[]) => {
+      if (!canCompleteOrder) {
+        throw new Error("Você não possui permissão para finalizar produção de pedidos.");
+      }
       const validos = ids.filter((id) => statusPorId.get(id) === "em_producao");
       const descartados = ids.length - validos.length;
       if (descartados > 0) {
@@ -222,6 +245,9 @@ function ProducaoIndexPage() {
 
   const voltarParaAprovado = useMutation({
     mutationFn: async (ids: string[]) => {
+      if (!canReopenPedidos) {
+        throw new Error("Você não possui permissão para retornar pedidos para Aprovado.");
+      }
       const validos = ids.filter((id) => statusPorId.get(id) === "em_producao");
       const descartados = ids.length - validos.length;
       if (descartados > 0) {
@@ -244,6 +270,9 @@ function ProducaoIndexPage() {
 
   const produzirLote = useMutation({
     mutationFn: async (ids: string[]) => {
+      if (!canCreateOrder) {
+        throw new Error("Você não possui permissão para criar Ordens de Produção.");
+      }
       const validos = ids.filter((id) => statusPorId.get(id) === "aprovado");
       const descartados = ids.length - validos.length;
       if (descartados > 0) {
@@ -267,6 +296,9 @@ function ProducaoIndexPage() {
 
   const voltarLote = useMutation({
     mutationFn: async (ids: string[]) => {
+      if (!canCancelPedidos) {
+        throw new Error("Você não possui permissão para reverter aprovação de pedidos.");
+      }
       const validos = ids.filter((id) => statusPorId.get(id) === "aprovado");
       const descartados = ids.length - validos.length;
       if (descartados > 0) {
@@ -478,9 +510,11 @@ function ProducaoIndexPage() {
                         </Button>
                       </div>
 
-                      {configActions.length > 0 && (
+                      {configActions.filter((act) => canRunColumnAction(act.actionKey)).length > 0 && (
                         <div className="flex flex-wrap gap-1.5 border-t border-primary/20 pt-2">
-                          {configActions.map((act) => {
+                          {configActions
+                            .filter((act) => canRunColumnAction(act.actionKey))
+                            .map((act) => {
                             const disableBtn =
                               qtdSelecionados < act.minSelection ||
                               (act.maxSelection !== undefined &&

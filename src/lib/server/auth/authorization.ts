@@ -73,12 +73,12 @@ async function logUnauthorizedAttempt(
 }
 
 /**
- * Verifica se o contexto possui uma permissão específica.
- * Administradores ativos com código `admin` ou a permissão declarada são autorizados.
+ * Verifica se o contexto possui uma permissão granular específica.
+ * A autorização depende exclusivamente das permissões efetivas atribuídas ao usuário
+ * (via `role_permissions`), sem bypass hardcoded por nome de papel.
  */
 export function hasPermission(auth: AuthContext, permission: PermissionCode): boolean {
   if (!auth.isAuthenticated || !auth.isActive) return false;
-  if (auth.roles.includes("admin")) return true;
   return auth.permissions.includes(permission);
 }
 

@@ -274,9 +274,9 @@ export const SYSTEM_PERMISSIONS_CATALOG: readonly PermissionSeedDefinition[] = [
   },
   {
     code: "pedidos.cancel",
-    name: "Cancelar / Reverter Aprovação",
+    name: "Reverter Aprovação",
     module: "pedidos",
-    description: "Permite reverter aprovação de pedidos ou cancelá-los.",
+    description: "Permite reverter a aprovação e retornar o pedido para Orçamento.",
   },
   {
     code: "pedidos.archive",

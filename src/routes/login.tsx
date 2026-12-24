@@ -46,9 +46,12 @@ export const Route = createFileRoute("/login")({
       { name: "description", content: "Acesso autenticado ao sistema Art Frame Hub." },
     ],
   }),
-  validateSearch: (search: Record<string, unknown>): { redirect?: string; expired?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { redirect?: string; expired?: string; reset?: string } => ({
     redirect: typeof search.redirect === "string" ? search.redirect : undefined,
     expired: typeof search.expired === "string" ? search.expired : undefined,
+    reset: typeof search.reset === "string" ? search.reset : undefined,
   }),
   component: LoginPage,
 });
@@ -56,7 +59,7 @@ export const Route = createFileRoute("/login")({
 function LoginPage() {
   const navigate = useNavigate();
   const { auth, isLoading: sessionLoading, signIn } = useAuth();
-  const { redirect, expired } = Route.useSearch();
+  const { redirect, expired, reset } = Route.useSearch();
 
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -146,6 +149,18 @@ function LoginPage() {
                 : "Molduraria ERP — Gestão Comercial, Estoque e Produção"}
             </p>
           </div>
+
+          {reset === "1" && !errorMessage && (
+            <Alert variant="default" className="border-emerald-500/40 bg-emerald-500/5">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              <AlertTitle className="text-emerald-700 dark:text-emerald-400">
+                Senha redefinida com sucesso
+              </AlertTitle>
+              <AlertDescription className="text-xs text-muted-foreground">
+                Utilize sua nova senha abaixo para acessar o Art Frame Hub.
+              </AlertDescription>
+            </Alert>
+          )}
 
           {expired === "1" && !errorMessage && (
             <Alert variant="default" className="border-amber-500/40 bg-amber-500/5">

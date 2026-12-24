@@ -23,7 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
-import { RouteAccessGuard, useAuth } from "@/components/auth/AuthContextProvider";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import { CommandPalette } from "@/components/layout/CommandPalette";
 import {
   StagingEnvironmentBadge,
@@ -816,7 +816,7 @@ export function AppShell({
           <div
             className={isFocus ? "mx-auto w-full max-w-[1600px]" : "mx-auto w-full max-w-[1440px]"}
           >
-            <RouteAccessGuard>{children}</RouteAccessGuard>
+            {children}
           </div>
         </div>
       </SidebarInset>

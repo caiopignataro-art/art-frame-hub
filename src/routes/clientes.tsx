@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Mail, MapPin, Pencil, Phone, Plus, Users } from "lucide-react";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/erp/PageHeader";
 import { PageToolbar } from "@/components/erp/PageToolbar";
@@ -29,6 +30,10 @@ export const Route = createFileRoute("/clientes")({
 });
 
 function ClientesPage() {
+  const { can } = useAuth();
+  const canCreate = can("clientes.create");
+  const canUpdate = can("clientes.update");
+
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["clientes"],
     queryFn: clientesService.list,
@@ -38,10 +43,12 @@ function ClientesPage() {
   const [editing, setEditing] = useState<Cliente | null>(null);
 
   const openNovo = () => {
+    if (!canCreate) return;
     setEditing(null);
     setOpen(true);
   };
   const openEdit = (c: Cliente) => {
+    if (!canUpdate) return;
     setEditing(c);
     setOpen(true);
   };
@@ -74,10 +81,12 @@ function ClientesPage() {
           ) : undefined
         }
         actions={
-          <Button size="sm" onClick={openNovo}>
-            <Plus className="h-4 w-4" />
-            Novo cliente
-          </Button>
+          canCreate ? (
+            <Button size="sm" onClick={openNovo}>
+              <Plus className="h-4 w-4" />
+              Novo cliente
+            </Button>
+          ) : undefined
         }
       />
 
@@ -109,11 +118,11 @@ function ClientesPage() {
               <TableHead>Contato / WhatsApp</TableHead>
               <TableHead>E-mail</TableHead>
               <TableHead>CPF / CNPJ</TableHead>
-              <TableHead className="w-24 text-right">Ações</TableHead>
+              {canUpdate && <TableHead className="w-24 text-right">Ações</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableLoadingRows columns={5} rows={6} />}
+            {isLoading && <TableLoadingRows columns={canUpdate ? 5 : 4} rows={6} />}
 
             {!isLoading &&
               filtered.map((c) => {
@@ -126,7 +135,11 @@ function ClientesPage() {
                 const phone = c.whatsapp ?? c.telefone;
 
                 return (
-                  <TableRow key={c.id} className="group cursor-pointer" onClick={() => openEdit(c)}>
+                  <TableRow
+                    key={c.id}
+                    className={canUpdate ? "group cursor-pointer" : "group"}
+                    onClick={canUpdate ? () => openEdit(c) : undefined}
+                  >
                     <TableCell>
                       <div className="flex items-center gap-3">
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted font-mono text-xs font-semibold text-muted-foreground">
@@ -166,25 +179,27 @@ function ClientesPage() {
                     <TableCell className="font-mono text-xs text-muted-foreground">
                       {c.cpf_cnpj ?? "—"}
                     </TableCell>
-                    <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => openEdit(c)}
-                        aria-label={`Editar ${c.nome}`}
-                        className="h-7 px-2 text-xs"
-                      >
-                        <Pencil className="mr-1 h-3.5 w-3.5" />
-                        Editar
-                      </Button>
-                    </TableCell>
+                    {canUpdate && (
+                      <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => openEdit(c)}
+                          aria-label={`Editar ${c.nome}`}
+                          className="h-7 px-2 text-xs"
+                        >
+                          <Pencil className="mr-1 h-3.5 w-3.5" />
+                          Editar
+                        </Button>
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })}
 
             {!isLoading && filtered.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="p-0">
+                <TableCell colSpan={canUpdate ? 5 : 4} className="p-0">
                   <EmptyState
                     icon={Users}
                     title={
@@ -202,12 +217,12 @@ function ClientesPage() {
                         <Button size="sm" variant="outline" onClick={() => setSearch("")}>
                           Limpar busca
                         </Button>
-                      ) : (
+                      ) : canCreate ? (
                         <Button size="sm" onClick={openNovo}>
                           <Plus className="h-4 w-4" />
                           Cadastrar cliente
                         </Button>
-                      )
+                      ) : undefined
                     }
                   />
                 </TableCell>

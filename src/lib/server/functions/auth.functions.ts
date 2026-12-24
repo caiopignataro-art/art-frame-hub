@@ -2,6 +2,10 @@ import crypto from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
+import {
+  validatePasswordStrength,
+  type RecoveryCredentials,
+} from "@/lib/auth/password-recovery";
 import { supabaseServerAuthAdapter } from "@/lib/server/adapters/supabase/auth.adapter";
 import {
   createAdminSupabaseClient,
@@ -33,6 +37,24 @@ const refreshSchema = z
 const passwordResetSchema = z.object({
   email: z.string().trim().email("Informe um e-mail válido."),
   redirectTo: z.string().optional(),
+});
+
+const recoveryCredentialsSchema = z.discriminatedUnion("mode", [
+  z.object({
+    mode: z.literal("token_hash"),
+    tokenHash: z.string().trim().min(1, "Token de recuperação ausente."),
+  }),
+  z.object({
+    mode: z.literal("recovery_tokens"),
+    accessToken: z.string().trim().min(1, "Token de recuperação ausente."),
+    refreshToken: z.string().trim().min(1, "Token de renovação de recuperação ausente."),
+  }),
+]);
+
+const completePasswordResetSchema = z.object({
+  credentials: recoveryCredentialsSchema,
+  newPassword: z.string().min(1, "Informe a nova senha."),
+  confirmPassword: z.string().min(1, "Confirme a nova senha."),
 });
 
 const provisionFirstAdminSchema = z.object({
@@ -307,6 +329,41 @@ export const signOutServerFn = createServerFn({ method: "POST", strict: false })
   },
 );
 
+/**
+ * Constrói o `AuthContext` de forma estrita a partir de `app_users`.
+ * Usuários com status `invited`, `inactive` ou `suspended` nunca recebem `isActive: true`
+ * nem permissões efetivas.
+ */
+export function buildSessionAuthFromInternalUser(params: {
+  internalUser: AppUserWithDetails | null;
+  providerSubject: string;
+  email: string;
+  name?: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+}): AuthContext {
+  const { internalUser } = params;
+  const isActive = Boolean(internalUser && internalUser.status === "active");
+  const activeRoles =
+    isActive && internalUser
+      ? internalUser.roles.filter((r) => r.active !== false).map((r) => r.code)
+      : [];
+
+  return {
+    userId: internalUser?.id ?? null,
+    providerSubject: params.providerSubject,
+    email: internalUser?.email ?? params.email,
+    name: internalUser?.name ?? params.name ?? null,
+    status: internalUser?.status ?? null,
+    isAuthenticated: true,
+    isActive,
+    roles: activeRoles,
+    permissions: isActive && internalUser ? internalUser.permissions : [],
+    ipAddress: params.ipAddress,
+    userAgent: params.userAgent,
+  };
+}
+
 export const getSessionServerFn = createServerFn({ method: "GET", strict: false }).handler(
   async (): Promise<SessionStatusResponse> => {
     const ctx = await resolveServerExecutionContext({ allowAnonymous: true });
@@ -316,12 +373,6 @@ export const getSessionServerFn = createServerFn({ method: "GET", strict: false 
     if (!ctx.auth.isAuthenticated && ctx.refreshToken) {
       try {
         const refreshed = await supabaseServerAuthAdapter.refreshSession(ctx.refreshToken);
-        setAuthSessionCookies({
-          accessToken: refreshed.accessToken,
-          refreshToken: refreshed.refreshToken,
-          expiresAt: refreshed.expiresAt,
-        });
-        expiresAt = refreshed.expiresAt;
         const repos = getDatabaseRepositories({ accessToken: refreshed.accessToken });
         const internalUser = await repos.auth.findUserByIdentityOrEmail({
           provider: refreshed.identity.provider,
@@ -331,41 +382,63 @@ export const getSessionServerFn = createServerFn({ method: "GET", strict: false 
 
         if (
           internalUser &&
-          internalUser.status !== "inactive" &&
-          internalUser.status !== "suspended"
+          (internalUser.status === "inactive" || internalUser.status === "suspended")
         ) {
-          const activeRoles = internalUser.roles
-            .filter((r) => r.active !== false)
-            .map((r) => r.code);
-          const hasActiveAdmin = await resolveHasActiveAdmin(repos);
+          clearAuthSessionCookies();
           return {
             auth: {
-              userId: internalUser.id,
-              providerSubject: refreshed.identity.providerSubject,
-              email: internalUser.email,
-              name: internalUser.name,
-              status: internalUser.status,
-              isAuthenticated: true,
-              isActive: true,
-              roles: activeRoles,
-              permissions: internalUser.permissions,
+              userId: null,
+              providerSubject: null,
+              email: null,
+              name: null,
+              status: null,
+              isAuthenticated: false,
+              isActive: false,
+              roles: [],
+              permissions: [],
               ipAddress: ctx.auth.ipAddress,
               userAgent: ctx.auth.userAgent,
             },
-            user: internalUser,
-            accessToken: refreshed.accessToken,
-            expiresAt,
+            user: null,
+            accessToken: null,
+            expiresAt: null,
             authRequired: isAuthRequired(),
-            hasActiveAdmin,
+            hasActiveAdmin: await resolveHasActiveAdmin(repos),
           };
         }
+
+        setAuthSessionCookies({
+          accessToken: refreshed.accessToken,
+          refreshToken: refreshed.refreshToken,
+          expiresAt: refreshed.expiresAt,
+        });
+        expiresAt = refreshed.expiresAt;
+
+        const auth = buildSessionAuthFromInternalUser({
+          internalUser,
+          providerSubject: refreshed.identity.providerSubject,
+          email: refreshed.identity.email,
+          name: refreshed.identity.name,
+          ipAddress: ctx.auth.ipAddress,
+          userAgent: ctx.auth.userAgent,
+        });
+        const hasActiveAdmin = await resolveHasActiveAdmin(repos);
+
+        return {
+          auth,
+          user: auth.isActive ? internalUser : null,
+          accessToken: auth.isActive ? refreshed.accessToken : null,
+          expiresAt: auth.isActive ? expiresAt : null,
+          authRequired: isAuthRequired(),
+          hasActiveAdmin,
+        };
       } catch {
         clearAuthSessionCookies();
       }
     }
 
     let user: AppUserWithDetails | null = null;
-    if (ctx.auth.userId) {
+    if (ctx.auth.userId && ctx.auth.isActive) {
       user = await ctx.repos.users.getById(ctx.auth.userId);
     }
 
@@ -382,8 +455,8 @@ export const getSessionServerFn = createServerFn({ method: "GET", strict: false 
     return {
       auth: ctx.auth,
       user,
-      accessToken: ctx.accessToken,
-      expiresAt,
+      accessToken: ctx.auth.isActive ? ctx.accessToken : null,
+      expiresAt: ctx.auth.isActive ? expiresAt : null,
       authRequired: isAuthRequired(),
       hasActiveAdmin,
     };
@@ -477,6 +550,168 @@ export const requestPasswordResetServerFn = createServerFn({ method: "POST", str
     });
 
     return { success: true };
+  });
+
+export interface CompletePasswordResetInput {
+  credentials: RecoveryCredentials;
+  newPassword: string;
+  confirmPassword: string;
+}
+
+export interface CompletePasswordResetDeps {
+  verifyRecoveryCredentials: typeof supabaseServerAuthAdapter.verifyRecoveryCredentials;
+  updatePasswordWithRecoverySession: typeof supabaseServerAuthAdapter.updatePasswordWithRecoverySession;
+  revokeRecoverySession: typeof supabaseServerAuthAdapter.revokeRecoverySession;
+  findInternalUser: (params: {
+    accessToken: string;
+    provider: string;
+    providerSubject: string;
+    email: string;
+  }) => Promise<Pick<AppUserWithDetails, "id" | "email" | "status"> | null>;
+  writeAuditLog: (
+    accessToken: string,
+    input: Parameters<ReturnType<typeof getDatabaseRepositories>["auth"]["writeAuditLog"]>[0],
+  ) => Promise<void>;
+  clearCookies: () => void;
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+
+/**
+ * Orquestração server-side isolada e testável para conclusão segura da redefinição de senha.
+ * - Valida força e confirmação da senha no servidor.
+ * - Valida o token de recuperação contra o Supabase Auth (rejeitando inválidos, expirados,
+ *   reutilizados ou incompatíveis).
+ * - Bloqueia usuários inativos, suspensos ou sem cadastro interno em `app_users`.
+ * - Encerra a sessão temporária de recuperação e limpa cookies operacionais (nunca cria sessão).
+ * - Registra auditoria `PASSWORD_RESET_COMPLETED` sem dados sensíveis.
+ */
+export async function executeCompletePasswordReset(
+  input: CompletePasswordResetInput,
+  deps: CompletePasswordResetDeps,
+): Promise<{ success: true }> {
+  const parsed = completePasswordResetSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new ValidationError(parsed.error.issues[0]?.message ?? "Dados de redefinição inválidos.");
+  }
+
+  const { credentials, newPassword, confirmPassword } = parsed.data;
+
+  if (newPassword !== confirmPassword) {
+    throw new ValidationError("A confirmação de senha não confere com a nova senha.");
+  }
+
+  const strength = validatePasswordStrength(newPassword);
+  if (!strength.valid) {
+    throw new ValidationError(strength.errors[0] ?? "A nova senha não atende aos requisitos mínimos.");
+  }
+
+  const recoverySession = await deps.verifyRecoveryCredentials(credentials);
+
+  try {
+    const internalUser = await deps.findInternalUser({
+      accessToken: recoverySession.accessToken,
+      provider: recoverySession.identity.provider,
+      providerSubject: recoverySession.identity.providerSubject,
+      email: recoverySession.identity.email,
+    });
+
+    if (!internalUser) {
+      await deps.revokeRecoverySession(recoverySession.accessToken, recoverySession.refreshToken);
+      deps.clearCookies();
+      await deps.writeAuditLog(recoverySession.accessToken, {
+        user_id: null,
+        actor_user_id: null,
+        event_type: "UNAUTHORIZED_ACCESS",
+        description: `Redefinição de senha bloqueada: conta "${recoverySession.identity.email}" não possui cadastro interno em app_users.`,
+        ip_address: deps.ipAddress,
+        user_agent: deps.userAgent,
+        metadata: {
+          email: recoverySession.identity.email,
+          reason: "missing_app_user",
+        },
+      });
+      throw new ForbiddenError(
+        "Sua conta não possui cadastro interno ativo no Art Frame Hub. Entre em contato com o administrador.",
+      );
+    }
+
+    if (internalUser.status === "inactive" || internalUser.status === "suspended") {
+      await deps.revokeRecoverySession(recoverySession.accessToken, recoverySession.refreshToken);
+      deps.clearCookies();
+      await deps.writeAuditLog(recoverySession.accessToken, {
+        user_id: internalUser.id,
+        actor_user_id: internalUser.id,
+        event_type: "UNAUTHORIZED_ACCESS",
+        description: `Redefinição de senha bloqueada: usuário "${internalUser.email}" com status "${internalUser.status}".`,
+        ip_address: deps.ipAddress,
+        user_agent: deps.userAgent,
+        metadata: {
+          email: internalUser.email,
+          status: internalUser.status,
+          reason: "inactive_or_suspended_user",
+        },
+      });
+      throw new ForbiddenError(
+        "Sua conta de usuário está desativada ou suspensa. Não é possível redefinir a senha.",
+      );
+    }
+
+    await deps.updatePasswordWithRecoverySession({
+      accessToken: recoverySession.accessToken,
+      refreshToken: recoverySession.refreshToken,
+      newPassword,
+    });
+
+    // Garante ausência de cookies operacionais após a redefinição (exige login normal)
+    deps.clearCookies();
+
+    await deps.writeAuditLog(recoverySession.accessToken, {
+      user_id: internalUser.id,
+      actor_user_id: internalUser.id,
+      event_type: "PASSWORD_RESET_COMPLETED",
+      description: `Senha redefinida com sucesso via fluxo de recuperação para "${internalUser.email}".`,
+      ip_address: deps.ipAddress,
+      user_agent: deps.userAgent,
+      metadata: {
+        email: internalUser.email,
+        provider: recoverySession.identity.provider,
+        method: credentials.mode,
+      },
+    });
+
+    return { success: true };
+  } catch (err) {
+    deps.clearCookies();
+    throw err;
+  }
+}
+
+export const completePasswordResetServerFn = createServerFn({ method: "POST", strict: false })
+  .inputValidator((data: unknown) => completePasswordResetSchema.parse(data))
+  .handler(async ({ data }): Promise<{ success: true }> => {
+    const request = getRequest();
+    const { ipAddress, userAgent } = extractRequestTokens(request);
+
+    return executeCompletePasswordReset(data, {
+      verifyRecoveryCredentials: (creds) =>
+        supabaseServerAuthAdapter.verifyRecoveryCredentials(creds),
+      updatePasswordWithRecoverySession: (params) =>
+        supabaseServerAuthAdapter.updatePasswordWithRecoverySession(params),
+      revokeRecoverySession: (accessToken, refreshToken) =>
+        supabaseServerAuthAdapter.revokeRecoverySession(accessToken, refreshToken),
+      findInternalUser: async ({ accessToken, provider, providerSubject, email }) => {
+        const repos = getDatabaseRepositories({ accessToken });
+        return repos.auth.findUserByIdentityOrEmail({ provider, providerSubject, email });
+      },
+      writeAuditLog: async (accessToken, logInput) => {
+        const repos = getDatabaseRepositories({ accessToken });
+        await repos.auth.writeAuditLog(logInput);
+      },
+      clearCookies: () => clearAuthSessionCookies(),
+      ipAddress,
+      userAgent,
+    });
   });
 
 /**

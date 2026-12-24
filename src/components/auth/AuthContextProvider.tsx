@@ -12,7 +12,9 @@ import {
   canAccessPathname,
   canExecute,
   canExecuteAny,
+  isPublicAuthPath,
 } from "@/lib/auth/permission.guard";
+import { sessionTokenStore } from "@/lib/auth/session-token.store";
 import type { SignInResponse } from "@/lib/server/functions/auth.functions";
 import { authKeys, authService } from "@/lib/services/auth.service";
 import type { AppUserWithDetails, AuthContext, SignInInput } from "@/types/auth";
@@ -37,6 +39,8 @@ export interface AuthContextValue {
   user: AppUserWithDetails | null;
   isLoading: boolean;
   authRequired: boolean;
+  isAuthenticated: boolean;
+  isActive: boolean;
   hasActiveAdmin: boolean;
   can: (permission: PermissionCode) => boolean;
   canAny: (permissions: readonly PermissionCode[]) => boolean;
@@ -51,11 +55,19 @@ const AuthReactContext = React.createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const pathname = location.pathname;
+
+  const wasAuthenticatedRef = React.useRef(false);
+  const manualSignOutRef = React.useRef(false);
+  const refreshInFlightRef = React.useRef(false);
 
   const sessionQuery = useQuery({
     queryKey: authKeys.session,
     queryFn: () => authService.getSessionStatus(),
     staleTime: 30_000,
+    refetchOnWindowFocus: true,
     retry: false,
   });
 
@@ -64,22 +76,63 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const authRequired = sessionQuery.data?.authRequired ?? true;
   const hasActiveAdmin = sessionQuery.data?.hasActiveAdmin ?? true;
 
-  // Renovação preventiva de sessão a cada 10 minutos quando autenticado
+  const handleSessionInvalidated = React.useCallback(() => {
+    sessionTokenStore.clear();
+    qc.clear();
+    if (!isPublicAuthPath(pathname)) {
+      void navigate({
+        to: "/login",
+        search: { redirect: pathname, expired: "1", reset: undefined },
+        replace: true,
+      });
+    }
+  }, [navigate, pathname, qc]);
+
+  // Detecta expiração ou revogação de sessão em tempo real (inclusive após revalidação por foco)
+  React.useEffect(() => {
+    if (sessionQuery.isLoading) return;
+
+    if (auth.isAuthenticated && auth.isActive) {
+      wasAuthenticatedRef.current = true;
+      manualSignOutRef.current = false;
+      return;
+    }
+
+    if (wasAuthenticatedRef.current && !auth.isAuthenticated) {
+      wasAuthenticatedRef.current = false;
+      if (!manualSignOutRef.current) {
+        handleSessionInvalidated();
+      }
+      manualSignOutRef.current = false;
+    }
+  }, [auth.isAuthenticated, auth.isActive, sessionQuery.isLoading, handleSessionInvalidated]);
+
+  // Renovação preventiva de sessão a cada 10 minutos quando autenticado (sem concorrência/ciclos)
   React.useEffect(() => {
     if (!auth.isAuthenticated) return;
-    const timer = window.setInterval(
-      () => {
-        void authService.refreshSession().then(() => {
+    const timer = window.setInterval(() => {
+      if (refreshInFlightRef.current) return;
+      refreshInFlightRef.current = true;
+      void authService
+        .refreshSession()
+        .then((refreshed) => {
+          if (!refreshed) {
+            wasAuthenticatedRef.current = false;
+            handleSessionInvalidated();
+            return;
+          }
           void qc.invalidateQueries({ queryKey: authKeys.session });
+        })
+        .finally(() => {
+          refreshInFlightRef.current = false;
         });
-      },
-      10 * 60 * 1000,
-    );
+    }, 10 * 60 * 1000);
     return () => window.clearInterval(timer);
-  }, [auth.isAuthenticated, qc]);
+  }, [auth.isAuthenticated, handleSessionInvalidated, qc]);
 
   const signIn = React.useCallback(
     async (input: SignInInput): Promise<SignInResponse> => {
+      manualSignOutRef.current = false;
       const res = await authService.signInWithContext(input);
       await qc.invalidateQueries({ queryKey: authKeys.session });
       return res;
@@ -88,6 +141,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signOut = React.useCallback(async () => {
+    manualSignOutRef.current = true;
+    wasAuthenticatedRef.current = false;
+    sessionTokenStore.clear();
     await authService.signOut();
     qc.clear();
     await qc.invalidateQueries({ queryKey: authKeys.session });
@@ -126,7 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const canPath = React.useCallback(
     (pathname: string): boolean => {
-      if (pathname === "/login") return true;
+      if (isPublicAuthPath(pathname)) return true;
       if (sessionQuery.isLoading) return false;
       if (!authRequired && !auth.isAuthenticated) return true;
       return canAccessPathname(auth, pathname);
@@ -140,6 +196,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user,
       isLoading: sessionQuery.isLoading,
       authRequired,
+      isAuthenticated: auth.isAuthenticated,
+      isActive: auth.isActive,
       hasActiveAdmin,
       can,
       canAny,
@@ -216,23 +274,23 @@ export function RouteAccessGuard({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     if (isLoading) return;
-    if (pathname === "/login") return;
+    if (isPublicAuthPath(pathname)) return;
 
     if (authRequired && !auth.isAuthenticated) {
       void navigate({
         to: "/login",
-        search: { redirect: pathname, expired: undefined },
+        search: { redirect: pathname, expired: undefined, reset: undefined },
       });
     }
   }, [isLoading, pathname, authRequired, auth.isAuthenticated, navigate]);
 
-  if (pathname === "/login") {
+  if (isPublicAuthPath(pathname)) {
     return <>{children}</>;
   }
 
   if (isLoading) {
     return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-muted-foreground">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-4 text-muted-foreground">
         <Loader2 className="h-6 w-6 animate-spin text-primary" />
         <p className="text-sm">Verificando credenciais e permissões de acesso…</p>
       </div>
@@ -241,7 +299,7 @@ export function RouteAccessGuard({ children }: { children: React.ReactNode }) {
 
   if (authRequired && !auth.isAuthenticated) {
     return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-muted-foreground">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-4 text-muted-foreground">
         <Loader2 className="h-6 w-6 animate-spin text-primary" />
         <p className="text-sm">Redirecionando para autenticação…</p>
       </div>
@@ -277,8 +335,8 @@ export function RouteAccessGuard({ children }: { children: React.ReactNode }) {
     };
 
     return (
-      <div className="mx-auto flex max-w-lg flex-col justify-center py-12">
-        <Card className="border-primary/30 shadow-md">
+      <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
+        <Card className="w-full max-w-lg border-primary/30 shadow-md">
           <CardHeader>
             <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
               <ShieldCheck className="h-5 w-5" />
@@ -332,19 +390,29 @@ export function RouteAccessGuard({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // Usuário autenticado, porém ainda não vinculado ou sem perfil ativo quando já existe admin
+  // Usuário autenticado, porém desativado/suspenso ou ainda não vinculado no cadastro interno
   if (auth.isAuthenticated && !auth.isActive) {
+    const isDeactivated = auth.status === "inactive" || auth.status === "suspended";
     return (
-      <div className="mx-auto flex max-w-lg flex-col justify-center py-12">
-        <Card className="border-destructive/40">
+      <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
+        <Card className="w-full max-w-lg border-destructive/40">
           <CardHeader>
             <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-destructive/10 text-destructive">
               <ShieldAlert className="h-5 w-5" />
             </div>
-            <CardTitle>Conta Aguardando Liberação</CardTitle>
+            <CardTitle>{isDeactivated ? "Acesso Desativado" : "Conta Aguardando Liberação"}</CardTitle>
             <CardDescription>
-              Você está autenticado como <strong>{auth.email}</strong>, mas seu usuário ainda não
-              possui vínculo ativo ou perfil atribuído no cadastro interno do Art Frame Hub.
+              {isDeactivated ? (
+                <>
+                  O acesso da conta <strong>{auth.email}</strong> está desativado ou suspenso no
+                  Art Frame Hub. Entre em contato com o administrador do sistema.
+                </>
+              ) : (
+                <>
+                  Você está autenticado como <strong>{auth.email}</strong>, mas seu usuário ainda
+                  não possui vínculo ativo ou perfil atribuído no cadastro interno do Art Frame Hub.
+                </>
+              )}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex justify-between">
@@ -362,8 +430,8 @@ export function RouteAccessGuard({ children }: { children: React.ReactNode }) {
 
   if (!canPath(pathname)) {
     return (
-      <div className="mx-auto flex max-w-lg flex-col justify-center py-12">
-        <Card className="border-destructive/40">
+      <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
+        <Card className="w-full max-w-lg border-destructive/40">
           <CardHeader>
             <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-destructive/10 text-destructive">
               <ShieldAlert className="h-5 w-5" />
@@ -375,9 +443,13 @@ export function RouteAccessGuard({ children }: { children: React.ReactNode }) {
               sistema.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="flex items-center justify-between gap-2">
             <Button variant="outline" onClick={() => void navigate({ to: "/" })}>
               Voltar ao início
+            </Button>
+            <Button variant="ghost" onClick={() => void signOut()}>
+              <LogOut className="mr-1.5 h-4 w-4" />
+              Encerrar sessão
             </Button>
           </CardContent>
         </Card>

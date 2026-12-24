@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { CheckCircle2, MessageCircle, Pencil } from "lucide-react";
+import { useAuth } from "@/components/auth/AuthContextProvider";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +12,7 @@ import { PedidoStatusBadge, PagamentoStatusBadge } from "@/components/erp/Status
 import { pedidosService } from "@/lib/services/pedidos.service";
 import { historicoService } from "@/lib/services/historico.service";
 import { whatsappService } from "@/lib/services/whatsapp.service";
+import { useSystemSettings } from "@/hooks/use-system-settings";
 import { isExternalIntegrationsBlocked } from "@/lib/config/app-environment";
 import { formatBRL, formatDate, formatDateTime } from "@/lib/format";
 import {
@@ -32,6 +34,14 @@ export function PedidoDetailDialog({
 }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const { can } = useAuth();
+  const { settings } = useSystemSettings();
+  const canUpdate = can("pedidos.update");
+  const canApprove = can("pedidos.approve");
+  const canReopen = can("pedidos.reopen");
+  const canWhatsapp = can("pedidos.whatsapp");
+  const canViewHistorico = can("historico.view");
+
   const open = !!pedidoId;
   const pedido = useQuery({
     queryKey: ["pedido", pedidoId],
@@ -41,7 +51,7 @@ export function PedidoDetailDialog({
   const historico = useQuery({
     queryKey: ["historico", "pedido", pedidoId],
     queryFn: () => historicoService.list({ entidade: "pedidos", entidadeId: pedidoId! }),
-    enabled: open,
+    enabled: open && canViewHistorico,
   });
   const whats = useQuery({
     queryKey: ["whatsapp", "pedido", pedidoId],
@@ -55,6 +65,19 @@ export function PedidoDetailDialog({
   const setStatus = useMutation({
     mutationFn: async (s: PedidoStatus) => {
       if (!p) throw new Error("Pedido não carregado");
+      if (s === "aprovado" && p.status === "orcamento" && !canApprove) {
+        throw new Error("Você não possui permissão para aprovar pedidos.");
+      }
+      if (s === "aprovado" && p.status === "em_producao" && !canReopen) {
+        throw new Error("Você não possui permissão para reabrir/retornar pedidos.");
+      }
+      if (
+        !(s === "aprovado" && p.status === "orcamento") &&
+        !(s === "aprovado" && p.status === "em_producao") &&
+        !canUpdate
+      ) {
+        throw new Error("Você não possui permissão para atualizar o status de pedidos.");
+      }
       const pagamentos = p.pagamentos ?? [];
       const temPagamento = pagamentos.some(
         (pg) => Number(pg.valor) > 0 && pg.status !== "estornado" && pg.status !== "cancelado",
@@ -91,11 +114,16 @@ export function PedidoDetailDialog({
 
   const handleEnviarWhats = async () => {
     if (!p) return;
+    if (!canWhatsapp) {
+      toast.error("Você não possui permissão para enviar pedidos via WhatsApp.");
+      return;
+    }
     try {
       const { blob, filename } = gerarPedidoPDF({
         pedido: p,
         cliente: p.cliente,
         itens: p.itens ?? [],
+        empresa: settings,
       });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -110,6 +138,7 @@ export function PedidoDetailDialog({
         pedido: p,
         cliente: p.cliente,
         itens: p.itens ?? [],
+        empresa: settings,
       });
       const tel = p.cliente?.whatsapp ?? p.cliente?.telefone ?? "";
       if (isExternalIntegrationsBlocked()) {
@@ -182,22 +211,26 @@ export function PedidoDetailDialog({
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  onOpenChange(false);
-                  void navigate({ to: "/pedidos/novo", search: { id: p.id } });
-                }}
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Editar pedido
-              </Button>
-              <Button size="sm" onClick={() => void handleEnviarWhats()} variant="secondary">
-                <MessageCircle className="h-3.5 w-3.5" />
-                {p.whatsapp_enviado ? "Reenviar via WhatsApp" : "Enviar pedido via WhatsApp"}
-              </Button>
-              {p.status === "orcamento" && (
+              {canUpdate && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    onOpenChange(false);
+                    void navigate({ to: "/pedidos/novo", search: { id: p.id } });
+                  }}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Editar pedido
+                </Button>
+              )}
+              {canWhatsapp && (
+                <Button size="sm" onClick={() => void handleEnviarWhats()} variant="secondary">
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  {p.whatsapp_enviado ? "Reenviar via WhatsApp" : "Enviar pedido via WhatsApp"}
+                </Button>
+              )}
+              {p.status === "orcamento" && canApprove && (
                 <Button
                   size="sm"
                   onClick={() => setStatus.mutate("aprovado")}
@@ -207,7 +240,7 @@ export function PedidoDetailDialog({
                   Aprovar pedido
                 </Button>
               )}
-              {p.status === "aprovado" && (
+              {p.status === "aprovado" && canUpdate && (
                 <Button
                   size="sm"
                   onClick={() => setStatus.mutate("em_producao")}
@@ -218,24 +251,28 @@ export function PedidoDetailDialog({
               )}
               {p.status === "em_producao" && (
                 <>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setStatus.mutate("aprovado")}
-                    disabled={setStatus.isPending}
-                  >
-                    Voltar para Aprovado
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={() => setStatus.mutate("pronto")}
-                    disabled={setStatus.isPending}
-                  >
-                    Marcar como pronto
-                  </Button>
+                  {canReopen && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setStatus.mutate("aprovado")}
+                      disabled={setStatus.isPending}
+                    >
+                      Voltar para Aprovado
+                    </Button>
+                  )}
+                  {canUpdate && (
+                    <Button
+                      size="sm"
+                      onClick={() => setStatus.mutate("pronto")}
+                      disabled={setStatus.isPending}
+                    >
+                      Marcar como pronto
+                    </Button>
+                  )}
                 </>
               )}
-              {p.status === "pronto" && (
+              {p.status === "pronto" && canUpdate && (
                 <Button
                   size="sm"
                   onClick={() => setStatus.mutate("entregue")}

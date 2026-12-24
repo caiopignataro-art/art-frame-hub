@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 
+import { useAuth } from "@/components/auth/AuthContextProvider";
 import { PageHeader } from "@/components/erp/PageHeader";
 import { PedidoStatusBadge } from "@/components/erp/StatusBadge";
 import { EmptyState } from "@/components/erp/EmptyState";
@@ -68,10 +69,10 @@ import { Calculadora } from "@/components/calculadora/Calculadora";
 import { ClienteFormDialog } from "@/components/erp/ClienteFormDialog";
 import { clientesService } from "@/lib/services/clientes.service";
 import { pedidosService } from "@/lib/services/pedidos.service";
-import { configuracoesService } from "@/lib/services/configuracoes.service";
 import { ordemProducaoService } from "@/lib/services/ordem-producao.service";
 import { novoPedidoStore } from "@/lib/services/calculadora.service";
 import { productionKeys, productionCache } from "@/lib/services/production-cache";
+import { useSystemSettings } from "@/hooks/use-system-settings";
 import { formatBRL } from "@/lib/format";
 import { calcularMedidaAbertura } from "@/lib/calculadora/calculator";
 import type { PedidoItemDraft, Cliente, PedidoStatus } from "@/types/erp";
@@ -82,8 +83,6 @@ import {
   modalidadeToFormaPagamento,
   inferModalidade,
   calcularSnapshot,
-  CONFIG_KEY_MAX_PARCELAS,
-  DEFAULT_MAX_PARCELAS,
   type ModalidadePagamento,
   type PagamentoSnapshot,
 } from "@/lib/pagamento/modalidade";
@@ -100,9 +99,9 @@ function todayIso() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function obterDataEntregaPadrao(): string {
+function obterDataEntregaPadrao(prazoDias: number): string {
   const d = new Date();
-  d.setDate(d.getDate() + 15);
+  d.setDate(d.getDate() + prazoDias);
   if (d.getDay() === 0) {
     d.setDate(d.getDate() - 1);
   }
@@ -196,17 +195,21 @@ function NovoPedidoPage() {
   const [situacao, setSituacao] = React.useState<"pago" | "sinal" | "aberto">("aberto");
   const [valorSinal, setValorSinal] = React.useState<number>(0);
 
-  const maxParcelasQ = useQuery({
-    queryKey: ["config", CONFIG_KEY_MAX_PARCELAS],
-    queryFn: () => configuracoesService.getNumber(CONFIG_KEY_MAX_PARCELAS, DEFAULT_MAX_PARCELAS),
-  });
-  const maxParcelas = Math.max(1, Math.min(12, maxParcelasQ.data ?? DEFAULT_MAX_PARCELAS));
+  const { settings } = useSystemSettings();
+  const { maxParcelas, descontoMaximoPercentual, prazoEntregaDias } = settings;
 
   // Datas / observações
   const [dataPedido, setDataPedido] = React.useState<string>(todayIso());
   const [dataEntrega, setDataEntrega] = React.useState<string>(() =>
-    isEdit ? "" : obterDataEntregaPadrao(),
+    isEdit ? "" : obterDataEntregaPadrao(prazoEntregaDias),
   );
+  // Reaplica o prazo quando a configuração carrega, sem sobrescrever o que o usuário digitou
+  const entregaEditadaRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!isEdit && !entregaEditadaRef.current) {
+      setDataEntrega(obterDataEntregaPadrao(prazoEntregaDias));
+    }
+  }, [isEdit, prazoEntregaDias]);
   const [observacoes, setObservacoes] = React.useState("");
   const [pedidoStatus, setPedidoStatus] = React.useState<PedidoStatus | null>(null);
   const [numeroPedido, setNumeroPedido] = React.useState<number | null>(null);
@@ -378,7 +381,25 @@ function NovoPedidoPage() {
     return false;
   };
 
+  const { can } = useAuth();
+  const canCreatePedido = can("pedidos.create");
+  const canUpdatePedido = can("pedidos.update");
+  const canApprovePedido = can("pedidos.approve");
+  const canSavePedido = isEdit ? canUpdatePedido : canCreatePedido;
+
   const executarSalvar = async (finalStatus: PedidoStatus, bypassOpCheck = false) => {
+    if (!canSavePedido) {
+      toast.error("Você não possui permissão para salvar pedidos.");
+      return;
+    }
+    if (
+      finalStatus === "aprovado" &&
+      (!isEdit || pedidoEditQ.data?.status === "orcamento") &&
+      !canApprovePedido
+    ) {
+      toast.error("Você não possui permissão para aprovar pedidos.");
+      return;
+    }
     if (!cliente) {
       setClienteError(true);
       toast.error("Selecione um cliente para salvar o pedido.");
@@ -901,7 +922,10 @@ function NovoPedidoPage() {
                 <Input
                   type="date"
                   value={dataEntrega}
-                  onChange={(e) => setDataEntrega(e.target.value)}
+                  onChange={(e) => {
+                    entregaEditadaRef.current = true;
+                    setDataEntrega(e.target.value);
+                  }}
                   className="text-xs"
                 />
               </div>
@@ -961,11 +985,11 @@ function NovoPedidoPage() {
                     type="number"
                     step="any"
                     min={0}
-                    max={100}
+                    max={descontoMaximoPercentual}
                     value={descontoPct || ""}
                     onChange={(e) => {
                       const val = e.target.value === "" ? 0 : Number(e.target.value);
-                      setDescontoPct(Math.max(0, Math.min(100, val)));
+                      setDescontoPct(Math.max(0, Math.min(descontoMaximoPercentual, val)));
                     }}
                     placeholder="0%"
                   />
@@ -1054,43 +1078,49 @@ function NovoPedidoPage() {
               <div className="flex flex-col gap-2 pt-3">
                 {isEdit ? (
                   <>
-                    {pedidoStatus === "orcamento" && (
+                    {pedidoStatus === "orcamento" && canApprovePedido && (
                       <Button
                         onClick={() => void handleSalvar("aprovado")}
-                        disabled={!canSalvar || saving}
+                        disabled={!canSalvar || !canSavePedido || saving}
                         className="w-full"
                       >
                         {approving ? "Aprovando…" : "Salvar e Aprovar"}
                       </Button>
                     )}
-                    <Button
-                      variant={pedidoStatus === "orcamento" ? "outline" : "default"}
-                      onClick={() => void handleSalvar(pedidoStatus ?? "orcamento")}
-                      disabled={!canSalvar || saving || !pedidoStatus}
-                      className="w-full"
-                    >
-                      <Save className="h-4 w-4" />
-                      Salvar alterações
-                    </Button>
+                    {canSavePedido && (
+                      <Button
+                        variant={pedidoStatus === "orcamento" ? "outline" : "default"}
+                        onClick={() => void handleSalvar(pedidoStatus ?? "orcamento")}
+                        disabled={!canSalvar || saving || !pedidoStatus}
+                        className="w-full"
+                      >
+                        <Save className="h-4 w-4" />
+                        Salvar alterações
+                      </Button>
+                    )}
                   </>
                 ) : (
                   <>
-                    <Button
-                      onClick={() => void handleSalvar("aprovado")}
-                      disabled={!canSalvar || saving}
-                      className="w-full"
-                    >
-                      Salvar e enviar para aprovação
-                    </Button>
-                    <Button
-                      variant="outline"
-                      onClick={() => void handleSalvar("orcamento")}
-                      disabled={!canSalvar || saving}
-                      className="w-full"
-                    >
-                      <Save className="h-4 w-4" />
-                      Salvar como orçamento
-                    </Button>
+                    {canCreatePedido && canApprovePedido && (
+                      <Button
+                        onClick={() => void handleSalvar("aprovado")}
+                        disabled={!canSalvar || saving}
+                        className="w-full"
+                      >
+                        Salvar e enviar para aprovação
+                      </Button>
+                    )}
+                    {canCreatePedido && (
+                      <Button
+                        variant="outline"
+                        onClick={() => void handleSalvar("orcamento")}
+                        disabled={!canSalvar || saving}
+                        className="w-full"
+                      >
+                        <Save className="h-4 w-4" />
+                        Salvar como orçamento
+                      </Button>
+                    )}
                   </>
                 )}
                 <Button

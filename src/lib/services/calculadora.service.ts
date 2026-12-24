@@ -4,6 +4,7 @@
  * adicionado à tela de Novo Pedido.
  */
 import type { CalcInput, CalcResult } from "@/lib/calculadora/types";
+import { DEFAULT_SYSTEM_SETTINGS } from "@/lib/config/system-settings";
 import type { PedidoItemDraft } from "@/types/erp";
 
 function buildItemDescricao(input: CalcInput, result: CalcResult): string {
@@ -40,7 +41,7 @@ export function buildMetadados(input: CalcInput, result: CalcResult) {
       servicos: input.servicos.map((s) => s.id),
       observacoes: input.observacoes ?? null,
       imagens: input.imagens ?? [],
-      barra_cm: input.barra_cm ?? 270,
+      barra_cm: input.barra_cm ?? DEFAULT_SYSTEM_SETTINGS.comprimentoBarraCm,
     },
     calculo: result,
   };
